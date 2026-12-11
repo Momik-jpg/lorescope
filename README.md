@@ -56,7 +56,19 @@ Lorescope sits next to your Lore server and gives the team one place to look at 
 
 ## Try it in one minute
 
-You need [Node.js](https://nodejs.org) 22.13 or newer. The demo serves a built-in sample game project, so you don't need a Lore server for it. It works the same on Windows, macOS and Linux.
+### Docker
+
+Start Docker and run the public Lorescope image with the built-in sample game project:
+
+```sh
+docker run --rm --platform linux/amd64 -p 127.0.0.1:3000:3000 -e LORESCOPE_DEMO=1 ghcr.io/momik-jpg/lorescope:0.2.0
+```
+
+The image targets `linux/amd64`. On ARM hosts, Docker needs amd64 emulation. Press Ctrl+C to stop the container. If port 3000 is busy, use `127.0.0.1:3001:3000` in the command and open http://127.0.0.1:3001 instead.
+
+### From source
+
+You need [Node.js](https://nodejs.org) 22.13 or newer. The demo serves a built-in sample game project on Windows, macOS and Linux.
 
 ```bash
 git clone https://github.com/Momik-jpg/lorescope.git
@@ -65,7 +77,9 @@ npm install
 npm run demo
 ```
 
-Then open **http://127.0.0.1:3000** and:
+### Explore the demo
+
+Open **http://127.0.0.1:3000** and:
 
 1. Click **Open the sample review**. It's a branch called `hero-dash` with a changed Blueprint, mesh, texture and C++ file.
 2. Type any name in the yellow bar so your comments carry it.
@@ -154,13 +168,7 @@ lore repository create lore://127.0.0.1:41337/my-game
 python3 ../lorescope/scripts/git2lore.py ../my-game . range ROOT HEAD
 ```
 
-### Docker
-
-Each release publishes an image to the GitHub Container Registry:
-
-```bash
-docker run -p 3000:3000 ghcr.io/momik-jpg/lorescope:latest node dist/server/server/src/index.js --demo
-```
+### Docker Compose with a Lore server
 
 `Dockerfile` builds Lorescope and installs the Lore CLI from Epic's releases. `docker-compose.yml` adds a Lore server built from Epic's repository. Both are new; please open an issue if they don't work for you.
 
