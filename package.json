@@ -1,7 +1,36 @@
 {
   "name": "lorescope",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Self-hosted web UI for Epic's Lore version control: browse, review and diff game assets (Blueprints, textures, meshes) in the browser.",
+  "keywords": [
+    "lore",
+    "epic-games",
+    "version-control",
+    "unreal-engine",
+    "uasset",
+    "game-dev",
+    "code-review",
+    "asset-review",
+    "asset-diff",
+    "blueprint",
+    "self-hosted",
+    "web-ui"
+  ],
+  "homepage": "https://github.com/Momik-jpg/lorescope#readme",
+  "bugs": {
+    "url": "https://github.com/Momik-jpg/lorescope/issues"
+  },
+  "license": "MIT",
+  "author": "Momik (https://github.com/Momik-jpg)",
+  "type": "module",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Momik-jpg/lorescope.git"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
     "dev": "tsx watch server/src/index.ts --demo",
     "dev:web": "vite",
@@ -12,17 +41,6 @@
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p web/tsconfig.json",
     "seed": "tsx scripts/seed-lore.ts"
   },
-  "keywords": [
-    "lore",
-    "version-control",
-    "unreal-engine",
-    "game-dev",
-    "code-review",
-    "asset-diff",
-    "blueprint",
-    "self-hosted"
-  ],
-  "license": "MIT",
   "dependencies": {
     "@fastify/static": "^11.0.0",
     "diff": "^9.0.0",
@@ -42,14 +60,5 @@
     "typescript": "^7.0.2",
     "vite": "^8.4.2",
     "vitest": "^5.1.2"
-  },
-  "type": "module",
-  "private": true,
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/Momik-jpg/lorescope.git"
-  },
-  "engines": {
-    "node": ">=22.13"
   }
 }

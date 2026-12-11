@@ -8,6 +8,7 @@ import { ReviewStore } from "./reviews.js";
 import { diffUAsset, extractThumbnail, isUAsset, parseUAsset, type UAssetInfo } from "./assets/uasset.js";
 import { extensionOf, MIME, previewKind } from "../../shared/preview.js";
 import type { ReviewStatus } from "../../shared/types.js";
+import { VERSION } from "../../shared/version.js";
 
 export interface AppOptions {
   backend: LoreBackend;
@@ -69,6 +70,7 @@ export function buildApp(opts: AppOptions): FastifyInstance {
     backend: backend.kind,
     user: userOf(req),
     proxyAuth: Boolean(opts.authHeader),
+    version: VERSION,
   }));
 
   app.get("/api/repos", async () => backend.listRepos());
@@ -92,6 +94,10 @@ export function buildApp(opts: AppOptions): FastifyInstance {
 
   app.get<{ Params: RepoParams; Querystring: Q }>("/api/repos/:repo/tree", async (req) =>
     backend.tree(req.params.repo, str(req.query, "rev"), req.query.path ?? ""),
+  );
+
+  app.get<{ Params: RepoParams; Querystring: Q }>("/api/repos/:repo/files", async (req) =>
+    backend.files(req.params.repo, str(req.query, "rev")),
   );
 
   app.get<{ Params: RepoParams; Querystring: Q }>("/api/repos/:repo/file-history", async (req) =>
@@ -133,8 +139,10 @@ export function buildApp(opts: AppOptions): FastifyInstance {
   app.get<{ Params: RepoParams; Querystring: Q }>("/api/repos/:repo/thumbnail", async (req, reply) => {
     const path = str(req.query, "path");
     const data = await backend.readFile(req.params.repo, str(req.query, "rev"), path);
+    const thumb = data && isUAsset(data) ? extractThumbnail(data, { fileName: path }) : null;
+    // Grid views ask with ?optional=1 and show an icon instead; no error noise for them.
+    if (!thumb && req.query.optional) return reply.code(204).send();
     if (!data || !isUAsset(data)) throw new NotFoundError(`no Unreal package at ${path}`);
-    const thumb = extractThumbnail(data, { fileName: path });
     if (!thumb) throw new NotFoundError(`${path} has no editor thumbnail`);
     return reply
       .header("content-type", thumb.mime)

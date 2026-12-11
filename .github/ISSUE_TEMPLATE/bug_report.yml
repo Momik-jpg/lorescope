@@ -1,0 +1,53 @@
+name: Bug report
+description: Something does not work or an asset looks wrong
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for reporting! Please fill in what you can.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what did you see instead?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Lorescope version
+      description: Shown at the bottom of every page.
+      placeholder: v0.2.0
+    validations:
+      required: true
+  - type: input
+    id: lore
+    attributes:
+      label: Lore version
+      description: Output of `lore --version`. Write "demo" if you use the built-in demo.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Unreal assets (.uasset / .umap)
+        - Images
+        - 3D models
+        - Code and text
+        - Reviews and comments
+        - Connecting to Lore
+        - Install, Docker or configuration
+        - Something else
+    validations:
+      required: true
+  - type: input
+    id: engine
+    attributes:
+      label: Unreal Engine version of the asset
+      description: Only for asset problems. Lorescope shows it as "Saved with".
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Server output, browser console errors or screenshots.
+      render: shell

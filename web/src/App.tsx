@@ -2,6 +2,30 @@ import { useState } from "react";
 import { api, currentUser, setCurrentUser } from "./api";
 import { href, useAsync, useRoute } from "./lib/router";
 import { Home, RepoPage } from "./pages/Repo";
+import { setThemePref, themePref, type ThemePref } from "./lib/theme";
+
+const REPO_URL = "https://github.com/Momik-jpg/lorescope";
+
+function ThemeToggle() {
+  const [pref, setPref] = useState<ThemePref>(themePref());
+  const next: Record<ThemePref, ThemePref> = { auto: "light", light: "dark", dark: "auto" };
+  const label: Record<ThemePref, string> = { auto: "🖥️", light: "☀️", dark: "🌙" };
+  const title: Record<ThemePref, string> = { auto: "Theme: follows your system", light: "Theme: light", dark: "Theme: dark" };
+  return (
+    <button
+      className="icon-button"
+      title={`${title[pref]} (click to change)`}
+      aria-label={title[pref]}
+      onClick={() => {
+        const n = next[pref];
+        setThemePref(n);
+        setPref(n);
+      }}
+    >
+      {label[pref]}
+    </button>
+  );
+}
 
 function Login({ proxyUser }: { proxyUser: string | null }) {
   const [user, setUser] = useState(currentUser());
@@ -58,13 +82,22 @@ export function App() {
         <a className="brand" href={href()}><img src="/favicon.svg" alt="" />Lorescope</a>
         {info.data?.backend === "demo" && <span className="badge demo" title="Serving the built-in sample repository">demo</span>}
         <span className="spacer" />
-        <a href="https://github.com/Momik-jpg/lorescope" className="muted">GitHub</a>
+        <a href={REPO_URL} className="muted hide-sm">GitHub</a>
+        <ThemeToggle />
         <Login proxyUser={info.data?.proxyAuth ? info.data.user : null} />
       </header>
       <main>
         {repo && info.data && !info.data.proxyAuth && <SignInBanner />}
         {repo ? <RepoPage key={repo} name={repo} rest={rest} /> : <Home />}
       </main>
+      <footer className="footer">
+        <span>Lorescope {info.data?.version ? `v${info.data.version}` : ""}</span>
+        <a href={`${REPO_URL}#readme`}>Documentation</a>
+        <a href={`${REPO_URL}/issues/new/choose`}>Report a problem</a>
+        <a href={`${REPO_URL}/releases`}>Releases</a>
+        <span className="spacer" />
+        <span>Press <kbd>t</kbd> in a repository to find a file</span>
+      </footer>
     </>
   );
 }

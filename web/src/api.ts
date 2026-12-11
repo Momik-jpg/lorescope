@@ -113,7 +113,7 @@ export interface ReviewDetail {
 }
 
 export const api = {
-  info: () => request<{ backend: "cli" | "demo"; user: string | null; proxyAuth: boolean }>("/api/info"),
+  info: () => request<{ backend: "cli" | "demo"; user: string | null; proxyAuth: boolean; version: string }>("/api/info"),
   repos: () => request<RepoSummary[]>("/api/repos"),
   repo: (repo: string) => request<RepoDetail>(r(repo)),
   history: (repo: string, branch: string, limit = 50) => request<Revision[]>(`${r(repo)}/history?${q({ branch, limit })}`),
@@ -121,7 +121,9 @@ export const api = {
   tree: (repo: string, rev: string, path: string) => request<TreeEntry[]>(`${r(repo)}/tree?${q({ rev, path })}`),
   fileHistory: (repo: string, path: string, branch?: string) => request<Revision[]>(`${r(repo)}/file-history?${q({ path, branch })}`),
   rawUrl: (repo: string, rev: string, path: string) => `${r(repo)}/raw?${q({ rev, path })}`,
-  thumbnailUrl: (repo: string, rev: string, path: string) => `${r(repo)}/thumbnail?${q({ rev, path })}`,
+  thumbnailUrl: (repo: string, rev: string, path: string, optional = false) =>
+    `${r(repo)}/thumbnail?${q({ rev, path, optional: optional ? 1 : undefined })}`,
+  files: (repo: string, rev: string) => request<string[]>(`${r(repo)}/files?${q({ rev })}`),
   uasset: (repo: string, rev: string, path: string) => request<UAssetFull>(`${r(repo)}/uasset?${q({ rev, path })}`),
   uassetDiff: (repo: string, from: string, to: string, path: string, oldPath?: string) =>
     request<UAssetDiffResponse>(`${r(repo)}/uasset-diff?${q({ from, to, path, oldPath })}`),

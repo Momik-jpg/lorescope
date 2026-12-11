@@ -24,6 +24,8 @@ export interface LoreBackend {
   history(repo: string, opts: { branch?: string; revision?: string; limit: number }): Promise<Revision[]>;
   revision(repo: string, revision: string): Promise<RevisionDetail>;
   tree(repo: string, revision: string, path: string): Promise<TreeEntry[]>;
+  /** Every file path at a revision, sorted. */
+  files(repo: string, revision: string): Promise<string[]>;
   /** File content at a revision, or null if the file does not exist there. */
   readFile(repo: string, revision: string, path: string): Promise<Buffer | null>;
   /** Changes from one revision to another. */

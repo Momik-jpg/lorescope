@@ -7,9 +7,12 @@
 **A self-hosted web UI for [Lore](https://github.com/EpicGames/lore), Epic's open source version control.**
 Browse repositories, review branches and see what actually changed in your game assets: Blueprints, textures and meshes, right in the browser.
 
+[![CI](https://github.com/Momik-jpg/lorescope/actions/workflows/ci.yml/badge.svg)](https://github.com/Momik-jpg/lorescope/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Momik-jpg/lorescope?color=f5b942)](https://github.com/Momik-jpg/lorescope/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-informational)](LICENSE)
 ![Node 22+](https://img.shields.io/badge/node-%E2%89%A522-3c873a)
 ![Lore 0.15](https://img.shields.io/badge/Lore-0.15-f5b942)
+![Unreal Engine 4.8 to 5.7](https://img.shields.io/badge/Unreal_Engine-4.8_to_5.7-313131)
 
 <p>
   <a href="#try-it-in-one-minute"><b>Try the demo</b></a> ·
@@ -35,6 +38,7 @@ Lorescope sits next to your Lore server and gives the team one place to look at 
 - **Texture review.** Compare images side by side, with a swipe slider, as onion skin or as a pixel difference. Pin comments to a spot on the image.
 - **Mesh review.** Two synced 3D viewports for glTF, GLB, FBX, OBJ and STL, with vertex, triangle and bounds deltas.
 - **Code review.** Syntax-highlighted diffs with line comments.
+- **Fast to get around.** Press <kbd>t</kbd> to jump to any file by typing part of its name, switch folders to a thumbnail view like the Content Browser, and use the light or dark theme.
 - **Reviews for branches.** Open a review from one branch into another, discuss it, approve or request changes.
 - **Self-hosted, small.** One Node process plus the `lore` CLI. Review data lives in a single SQLite file.
 
@@ -45,6 +49,10 @@ Lorescope sits next to your Lore server and gives the team one place to look at 
 | Blueprint file view | Texture swipe with a pinned comment | Line comments on code |
 | --- | --- | --- |
 | <img src="docs/screenshots/blueprint-file.png" alt="Blueprint file" /> | <img src="docs/screenshots/texture-swipe.png" alt="Texture swipe" /> | <img src="docs/screenshots/code-comment.png" alt="Code comment" /> |
+
+| Go to file (<kbd>t</kbd>) | Light theme with the editor thumbnail | Review overview |
+| --- | --- | --- |
+| <img src="docs/screenshots/go-to-file.png" alt="Go to file dialog" /> | <img src="docs/screenshots/light-theme.png" alt="Light theme" /> | <img src="docs/screenshots/review.png" alt="Review page" /> |
 
 ## Try it in one minute
 
@@ -68,6 +76,9 @@ Then open **http://127.0.0.1:3000** and:
 
 | I want to... | Do this |
 | --- | --- |
+| Find a file | Press <kbd>t</kbd> (or **Go to file**) and type part of the name, for example `hero bp` |
+| See all assets in a folder as pictures | Open the folder and switch to **Thumbnails** |
+| Switch between light and dark | The screen icon in the top bar: system, light, dark |
 | Look at a file at an older revision | **History** → pick a revision → **Browse files**, or open the file and use **File history** on the right |
 | See what a commit changed | **History** → click its message. Every changed file shows before and after |
 | Ask for a review of my branch | **Reviews** → **New review** → pick your branch and the branch it should go into |
@@ -144,6 +155,12 @@ python3 ../lorescope/scripts/git2lore.py ../my-game . range ROOT HEAD
 ```
 
 ### Docker
+
+Each release publishes an image to the GitHub Container Registry:
+
+```bash
+docker run -p 3000:3000 ghcr.io/momik-jpg/lorescope:latest node dist/server/server/src/index.js --demo
+```
 
 `Dockerfile` builds Lorescope and installs the Lore CLI from Epic's releases. `docker-compose.yml` adds a Lore server built from Epic's repository. Both are new; please open an issue if they don't work for you.
 
@@ -225,6 +242,16 @@ Not yet. Epic says UEFN's hosted Lore uses a different compression format that o
 
 **Is this made by Epic?**
 No, see [Relation to Epic's plans](#relation-to-epics-plans).
+
+## Community
+
+- [Changelog](CHANGELOG.md): what changed in each version
+- [Contributing](CONTRIBUTING.md): set up a development copy and send a pull request
+- [Report a problem](https://github.com/Momik-jpg/lorescope/issues/new/choose) or suggest a feature
+- [Security policy](SECURITY.md): how to report a vulnerability privately
+- [Code of conduct](CODE_OF_CONDUCT.md)
+
+If Lorescope is useful to you, a star helps other Lore users find it.
 
 ## License
 

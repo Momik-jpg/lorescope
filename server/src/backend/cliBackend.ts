@@ -172,7 +172,7 @@ export class CliBackend implements LoreBackend {
   readonly kind = "cli" as const;
   private repos = new Map<string, RepoState>();
   private trees = new Lru<Map<string, TreeEntry[]>>(200);
-  private files = new Lru<Buffer>(256 * 1024 * 1024);
+  private fileCache = new Lru<Buffer>(256 * 1024 * 1024);
 
   constructor(private readonly opts: { loreBin: string; workDir: string; repos: RepoConfig[]; timeoutMs?: number }) {}
 
@@ -312,11 +312,18 @@ export class CliBackend implements LoreBackend {
     return entries;
   }
 
+  async files(repo: string, revision: string): Promise<string[]> {
+    const index = await this.treeIndex(this.state(repo), revision);
+    const out: string[] = [];
+    for (const entries of index.values()) for (const e of entries) if (e.type === "file") out.push(e.path);
+    return out.sort();
+  }
+
   async readFile(repo: string, revision: string, path: string): Promise<Buffer | null> {
     const s = this.state(repo);
     const key = `${s.config.name}:${revision}:${path}`;
     if (FULL_SIG.test(revision)) {
-      const hit = this.files.get(key);
+      const hit = this.fileCache.get(key);
       if (hit) return hit;
     }
     const dir = await mkdtemp(join(tmpdir(), "lorescope-"));
@@ -324,7 +331,7 @@ export class CliBackend implements LoreBackend {
     try {
       await this.run(s, ["file", "write", "--revision", revision, "--path", path, "--output", out]);
       const data = await readFile(out);
-      if (FULL_SIG.test(revision)) this.files.set(key, data, data.length);
+      if (FULL_SIG.test(revision)) this.fileCache.set(key, data, data.length);
       return data;
     } catch (e) {
       if (e instanceof NotFoundError) return null;

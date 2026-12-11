@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Questions and ideas
+    url: https://github.com/Momik-jpg/lorescope/discussions
+    about: Ask how to set something up or share what you built.
+  - name: Lore itself
+    url: https://github.com/EpicGames/lore/issues
+    about: Problems with the Lore server or CLI belong to Epic's repository.

@@ -1,0 +1,20 @@
+name: Feature request
+description: An idea that would make Lorescope more useful
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Describe the situation in your team or project, not only the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+  - type: textarea
+    id: else
+    attributes:
+      label: Anything else
+      description: Workarounds you use today, tools that do this well, screenshots.

@@ -302,6 +302,7 @@ export function makeBlueprint(opts: {
   graphs: Record<string, Record<string, number>>;
   functions: string[];
   components: Array<[string, string]>;
+  thumbnail?: SynthPackage["thumbnail"];
 }): Buffer {
   const nodeClasses = new Set<string>();
   for (const nodes of Object.values(opts.graphs)) for (const k of Object.keys(nodes)) nodeClasses.add(k);
@@ -328,5 +329,5 @@ export function makeBlueprint(opts: {
     }
   }
   for (const [name, cls] of opts.components) exports.push({ objectName: `${name}_GEN_VARIABLE`, className: cls, outer: 2 });
-  return makeUAsset({ packageName: opts.path, engine: [5, 4, 4], imports, exports });
+  return makeUAsset({ packageName: opts.path, engine: [5, 4, 4], imports, exports, thumbnail: opts.thumbnail });
 }

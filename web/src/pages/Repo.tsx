@@ -1,5 +1,6 @@
 import { ReviewsRouter } from "./Reviews";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { FileFinder } from "../components/FileFinder";
 import { api, currentUser, type RepoDetail } from "../api";
 import { go, href, shortRev, timeAgo, useAsync, formatBytes } from "../lib/router";
 import { ChangeViewer, changeIcon, FilePreview } from "../components/Preview";
@@ -36,15 +37,39 @@ export function Home() {
       <h2>Repositories</h2>
       {!data.length && <div className="empty">No repositories configured yet. Add one to <code>lorescope.json</code> (see the README) and restart.</div>}
       <div className="repo-grid">
-        {data.map((r) => (
-          <a key={r.name} href={href(r.name)} className="card repo-card" style={{ color: "inherit" }}>
-            <h2>📦 {r.name}</h2>
-            <div className="muted mono">{r.url}</div>
-            {r.description && <p>{r.description}</p>}
-          </a>
-        ))}
+        {data.map((r) => <RepoCard key={r.name} repo={r} />)}
       </div>
     </>
+  );
+}
+
+function RepoCard({ repo }: { repo: import("../../../shared/types").RepoSummary }) {
+  const detail = useAsync(() => api.repo(repo.name), [repo.name]);
+  const last = useAsync(() => api.history(repo.name, repo.defaultBranch, 1), [repo.name, repo.defaultBranch]);
+  const d = detail.data;
+  const latest = last.data?.[0];
+  return (
+    <div className="card repo-card" style={{ padding: 16 }}>
+      <h2><a href={href(repo.name)} style={{ color: "inherit" }}>📦 {repo.name}</a></h2>
+      {repo.description && <p className="muted">{repo.description}</p>}
+      {latest && (
+        <p style={{ fontSize: 13 }}>
+          Latest on <b>{repo.defaultBranch}</b>: <a href={href(repo.name, "revision", latest.id)}>{latest.message.split("\n")[0]}</a>{" "}
+          <span className="muted">· {timeAgo(latest.timestamp)}</span>
+        </p>
+      )}
+      <div className="repo-meta">
+        <span>⑂ {d ? `${d.branches.length} branch${d.branches.length === 1 ? "" : "es"}` : "…"}</span>
+        <span>💬 {d ? `${d.openReviews} open review${d.openReviews === 1 ? "" : "s"}` : "…"}</span>
+        <span className="mono" title={repo.url} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "100%" }}>{repo.url}</span>
+      </div>
+      <div className="repo-links">
+        <a href={href(repo.name, "files", `${repo.defaultBranch}@LATEST`)}>Files</a>
+        <a href={href(repo.name, "history", repo.defaultBranch)}>History</a>
+        <a href={href(repo.name, "reviews")}>Reviews</a>
+        <a href={href(repo.name, "reviews", "new")}>New review</a>
+      </div>
+    </div>
   );
 }
 
@@ -82,9 +107,37 @@ function BranchPicker({ repo, value, onChange }: { repo: RepoDetail; value: stri
 
 export function RepoPage({ name, rest }: { name: string; rest: string[] }) {
   const { data: repo, error, reload } = useAsync(() => api.repo(name), [name]);
+  const [finding, setFinding] = useState(false);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+      if (e.key === "t" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        setFinding(true);
+      }
+    };
+    const onFind = () => setFinding(true);
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("lorescope:find", onFind);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("lorescope:find", onFind);
+    };
+  }, []);
   if (error) return <div className="error">{error}</div>;
   if (!repo) return <div className="empty">Loading…</div>;
   const [tab = "files", ...args] = rest;
+  const finderRev = tab === "files" && args[0] ? args[0] : `${repo.defaultBranch}@LATEST`;
+  return (
+    <>
+      {finding && <FileFinder repo={repo.name} rev={finderRev} onClose={() => setFinding(false)} />}
+      <RepoTabs repo={repo} tab={tab} args={args} reload={reload} />
+    </>
+  );
+}
+
+function RepoTabs({ repo, tab, args, reload }: { repo: RepoDetail; tab: string; args: string[]; reload: () => void }) {
   const branchOfRev = (rev: string) => rev.replace(/@.*$/, "");
 
   if (tab === "files") {
@@ -138,6 +191,14 @@ function Files({ repo, rev, path }: { repo: RepoDetail; rev: string; path: strin
   const isFile = looksLikeFile || (Boolean(path) && listing.error !== null);
   const branch = rev.includes("@") ? rev.replace(/@.*$/, "") : null;
   const crumbs = path ? path.split("/") : [];
+  const [view, setViewState] = useState<"list" | "grid">(() => (localStorage.getItem("lorescope.view") === "grid" ? "grid" : "list"));
+  const setView = (v: "list" | "grid") => {
+    localStorage.setItem("lorescope.view", v);
+    setViewState(v);
+  };
+  const hasVisuals = Boolean(listing.data?.some((e) => e.type === "file" && ["uasset", "image"].includes(previewKind(e.path))));
+  // Thumbnails are read at a fixed revision so the server and browser can cache them.
+  const pinnedRev = branch ? repo.branches.find((b) => b.name === branch)?.latest ?? rev : rev;
 
   return (
     <>
@@ -153,6 +214,16 @@ function Files({ repo, rev, path }: { repo: RepoDetail; rev: string; path: strin
             </span>
           ))}
         </div>
+        <span className="spacer" />
+        {!isFile && hasVisuals && (
+          <span className="view-toggle" role="group" aria-label="View">
+            <button className={view === "list" ? "active" : ""} onClick={() => setView("list")} title="List">☰ List</button>
+            <button className={view === "grid" ? "active" : ""} onClick={() => setView("grid")} title="Thumbnails">▦ Thumbnails</button>
+          </span>
+        )}
+        <button onClick={() => window.dispatchEvent(new Event("lorescope:find"))} title="Find a file by name">
+          🔎 Go to file <kbd>t</kbd>
+        </button>
       </div>
       {isFile ? (
         <FileView repo={repo} rev={rev} path={path} branch={branch} parentPath={parentPath} />
@@ -162,6 +233,25 @@ function Files({ repo, rev, path }: { repo: RepoDetail; rev: string; path: strin
         <div className="empty">Loading…</div>
       ) : (
         <>
+        {view === "grid" && hasVisuals ? (
+          <div className="card">
+            <div className="asset-grid">
+              {path && (
+                <a className="asset-tile" href={href(repo.name, "files", rev, parentPath)}>
+                  <span className="tile-img">↩</span>
+                  <span className="tile-name">..</span>
+                </a>
+              )}
+              {listing.data.map((e) => (
+                <a key={e.path} className="asset-tile" href={href(repo.name, "files", rev, e.path)} title={e.path}>
+                  <TileImage repo={repo.name} rev={pinnedRev} entry={e} />
+                  <span className="tile-name">{e.name}</span>
+                  <span className="tile-meta">{e.type === "dir" ? "Folder" : formatBytes(e.size)}</span>
+                </a>
+              ))}
+            </div>
+          </div>
+        ) : (
         <div className="card">
           <ul className="list">
             {path && (
@@ -180,12 +270,31 @@ function Files({ repo, rev, path }: { repo: RepoDetail; rev: string; path: strin
             {listing.data.length === 0 && <li className="muted">Empty</li>}
           </ul>
         </div>
+        )}
         {listing.data.find((e) => /^readme\.md$/i.test(e.name)) && (
           <Readme repo={repo.name} rev={rev} path={listing.data.find((e) => /^readme\.md$/i.test(e.name))!.path} />
         )}
         </>
       )}
     </>
+  );
+}
+
+function TileImage({ repo, rev, entry }: { repo: string; rev: string; entry: import("../../../shared/types").TreeEntry }) {
+  const [failed, setFailed] = useState(false);
+  const kind = entry.type === "dir" ? null : previewKind(entry.path);
+  const src =
+    kind === "uasset" ? api.thumbnailUrl(repo, rev, entry.path, true)
+    : kind === "image" && !/\.tga$/i.test(entry.path) ? api.rawUrl(repo, rev, entry.path)
+    : null;
+  return (
+    <span className="tile-img">
+      {src && !failed ? (
+        <img src={src} alt="" loading="lazy" onError={() => setFailed(true)} />
+      ) : (
+        changeIcon(entry.path, entry.type)
+      )}
+    </span>
   );
 }
 

@@ -91,8 +91,31 @@ Sample project used by the Lorescope demo. Open a file to preview it, or open
 the review "Hero dash ability" to see image, mesh and Blueprint diffs.
 `;
 
+/**
+ * A small editor-style thumbnail for BP_Hero: a capsule character on a grey
+ * floor, with a dash trail in the newer version. Written with red and blue
+ * swapped, the way the editor stores thumbnails.
+ */
+function heroThumbnail(withDash: boolean) {
+  const size = 128;
+  const png = makePng(size, size, (x, y) => {
+    let c: [number, number, number] = y < 70 ? [196, 201, 209] : (Math.floor(x / 16) + Math.floor(y / 8)) % 2 ? [150, 156, 166] : [134, 140, 150];
+    const dx = (x - 64) / 16, dy = (y - 62) / 38;
+    const body = dx * dx + dy * dy <= 1;
+    const head = (x - 64) ** 2 + (y - 22) ** 2 <= 12 ** 2;
+    const shadow = ((x - 70) / 26) ** 2 + ((y - 102) / 5) ** 2 <= 1;
+    if (shadow) c = [c[0] - 40, c[1] - 40, c[2] - 40];
+    if (withDash && y > 40 && y < 92 && x < 48 && x > 6 && (y - 40) % 12 < 4) c = [255, 140, 60];
+    if (body || head) c = [70, 130, 230];
+    if (head && (x - 68) ** 2 + (y - 20) ** 2 <= 9) c = [240, 245, 255];
+    return [c[2], c[1], c[0], 255];
+  });
+  return { width: size, height: size, png };
+}
+
 function heroBlueprint(withDash: boolean) {
   return makeBlueprint({
+    thumbnail: heroThumbnail(withDash),
     name: "BP_Hero",
     path: "/Game/Blueprints/BP_Hero",
     parent: "HeroCharacter",
@@ -274,6 +297,11 @@ export class DemoBackend implements LoreBackend {
     }
     if (prefix && entries.size === 0) throw new NotFoundError(`no directory ${path}`);
     return sortTree([...entries.values()]);
+  }
+
+  async files(repo: string, revision: string): Promise<string[]> {
+    this.check(repo);
+    return [...this.resolve(revision).snapshot.keys()].sort();
   }
 
   async readFile(repo: string, revision: string, path: string) {

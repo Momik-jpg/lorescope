@@ -28,21 +28,24 @@ export function go(...parts: Array<string | number>) {
 }
 
 export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]): { data: T | null; error: string | null; loading: boolean; reload: () => void } {
-  const [state, setState] = useState<{ data: T | null; error: string | null; loading: boolean }>({ data: null, error: null, loading: true });
+  const key = JSON.stringify(deps);
+  const [state, setState] = useState<{ key: string; data: T | null; error: string | null; loading: boolean }>({ key, data: null, error: null, loading: true });
   const [tick, setTick] = useState(0);
   useEffect(() => {
     let live = true;
-    setState((s) => ({ ...s, loading: true, error: null }));
+    // A reload keeps showing the old data; new inputs never show data that belongs to the old ones.
+    setState((s) => (s.key === key ? { ...s, loading: true, error: null } : { key, data: null, error: null, loading: true }));
     fn().then(
-      (data) => live && setState({ data, error: null, loading: false }),
-      (e: Error) => live && setState({ data: null, error: e.message, loading: false }),
+      (data) => live && setState({ key, data, error: null, loading: false }),
+      (e: Error) => live && setState({ key, data: null, error: e.message, loading: false }),
     );
     return () => {
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [...deps, tick]);
-  return { ...state, reload: () => setTick((t) => t + 1) };
+  }, [key, tick]);
+  const current = state.key === key ? state : { data: null, error: null, loading: true };
+  return { data: current.data, error: current.error, loading: current.loading, reload: () => setTick((t) => t + 1) };
 }
 
 export function shortRev(id: string) {
