@@ -1,0 +1,7 @@
+{
+  "host": "0.0.0.0",
+  "port": 3000,
+  "repos": [
+    { "name": "my-game", "url": "lore://lore.example.com:41337/my-game", "description": "Main game project" }
+  ]
+}

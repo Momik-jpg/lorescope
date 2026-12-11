@@ -132,3 +132,19 @@ h3 { font-size: 14px; margin: 16px 0 8px; color: var(--muted); text-transform: u
 .empty { padding: 40px; text-align: center; color: var(--muted); }
 .login { display: flex; gap: 6px; align-items: center; }
 .login input { width: 140px; padding: 4px 8px; }
+
+.hero { padding: 28px 0 8px; }
+.hero h1 { font-size: 30px; line-height: 1.2; max-width: 760px; margin-bottom: 10px; }
+.hero > p { font-size: 16px; max-width: 720px; margin: 0 0 18px; }
+button.big { padding: 10px 18px; font-size: 15px; }
+.steps { list-style: none; counter-reset: s; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; padding: 0; margin: 24px 0 0; }
+.steps li { counter-increment: s; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px 14px 14px 52px; position: relative; display: grid; gap: 2px; }
+.steps li::before { content: counter(s); position: absolute; left: 14px; top: 14px; width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: #1a1406; font-weight: 700; display: grid; place-items: center; }
+.steps li span { color: var(--muted); font-size: 13px; }
+.markdown { line-height: 1.6; }
+.markdown h2, .markdown h3 { text-transform: none; letter-spacing: 0; color: var(--text); }
+.markdown pre { background: var(--panel-2); padding: 10px; border-radius: 6px; overflow: auto; }
+.signin-banner { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; background: #2a2414; border: 1px solid #5c4a1c; border-radius: 10px; padding: 10px 14px; margin-bottom: 16px; }
+.signin-banner input { width: 180px; }
+.tip { font-size: 13px; color: var(--muted); background: var(--panel-2); border: 1px dashed var(--border); border-radius: 8px; padding: 8px 12px; margin: 8px 0 14px; }
+.pin-form { max-width: 520px; }

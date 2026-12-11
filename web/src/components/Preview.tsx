@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { api } from "../api";
 import { previewKind } from "../../../shared/preview";
 import type { FileChange, ReviewComment } from "../../../shared/types";
@@ -48,27 +49,7 @@ export function ChangeViewer({
   const kind = previewKind(change.path);
 
   if (kind === "image") {
-    const pins: Pin[] = comments
-      .filter((c) => c.anchor?.includes(","))
-      .map((c, i) => {
-        const [x, y] = c.anchor!.split(",").map(Number);
-        return { id: c.id, x: x!, y: y!, label: String(i + 1), title: `${c.author}: ${c.body}` };
-      });
-    return (
-      <ImageCompare
-        before={before}
-        after={after}
-        pins={pins}
-        onPick={
-          onComment && after
-            ? (x, y) => {
-                const body = window.prompt("Comment on this spot:");
-                if (body?.trim()) void onComment(`${x.toFixed(4)},${y.toFixed(4)}`, body);
-              }
-            : undefined
-        }
-      />
-    );
+    return <ImageChange before={before} after={after} comments={comments} onComment={onComment} />;
   }
   if (kind === "model") return <ModelCompare before={before} after={after} path={change.path} />;
   if (kind === "uasset") {
@@ -107,4 +88,53 @@ export function ChangeViewer({
 export function changeIcon(path: string, type: "file" | "dir" = "file") {
   if (type === "dir") return "📁";
   return { image: "🖼️", model: "🧊", uasset: "🔷", audio: "🔊", video: "🎞️", text: "📄", binary: "📦" }[previewKind(path)];
+}
+
+function ImageChange({
+  before, after, comments, onComment,
+}: {
+  before: string | null;
+  after: string | null;
+  comments: ReviewComment[];
+  onComment?: (anchor: string, body: string) => Promise<void>;
+}) {
+  const [pending, setPending] = useState<{ x: number; y: number } | null>(null);
+  const [draft, setDraft] = useState("");
+  const pins: Pin[] = comments
+    .filter((c) => c.anchor?.includes(","))
+    .map((c, i) => {
+      const [x, y] = c.anchor!.split(",").map(Number);
+      return { id: c.id, x: x!, y: y!, label: String(i + 1), title: `${c.author}: ${c.body}` };
+    });
+  if (pending) pins.push({ id: -1, x: pending.x, y: pending.y, label: "+", title: "New comment" });
+  return (
+    <>
+      <ImageCompare
+        before={before}
+        after={after}
+        pins={pins}
+        onPick={onComment && after ? (x, y) => setPending({ x, y }) : undefined}
+      />
+      {pending && onComment && (
+        <div className="comment pin-form">
+          <div className="meta">New comment at the marked spot</div>
+          <textarea autoFocus value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="What should change here?" />
+          <div className="row" style={{ marginTop: 6 }}>
+            <button
+              className="primary"
+              disabled={!draft.trim()}
+              onClick={async () => {
+                await onComment(`${pending.x.toFixed(4)},${pending.y.toFixed(4)}`, draft);
+                setDraft("");
+                setPending(null);
+              }}
+            >
+              Pin comment
+            </button>
+            <button onClick={() => setPending(null)}>Cancel</button>
+          </div>
+        </div>
+      )}
+    </>
+  );
 }

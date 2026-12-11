@@ -5,20 +5,40 @@ import { go, href, shortRev, timeAgo, useAsync, formatBytes } from "../lib/route
 import { ChangeViewer, changeIcon, FilePreview } from "../components/Preview";
 import type { FileChange } from "../../../shared/types";
 import { previewKind } from "../../../shared/preview";
+import { renderMarkdown } from "../lib/markdown";
 
 export function Home() {
   const { data, error } = useAsync(() => api.repos(), []);
+  const info = useAsync(() => api.info(), []);
+  const demo = info.data?.backend === "demo";
   if (error) return <div className="error">{error}</div>;
   if (!data) return <div className="empty">Loading…</div>;
-  if (!data.length) return <div className="empty">No repositories configured. See the README for how to add one.</div>;
+  const first = data[0];
   return (
     <>
-      <h1>Repositories</h1>
-      <p className="muted">Lore repositories this server mirrors.</p>
+      <section className="hero">
+        <h1>See what changed in your game, not just that it changed.</h1>
+        <p className="muted">
+          Lorescope shows the history of your Lore repositories and lets your team review branches before they land, with real previews for Blueprints, textures, meshes and code.
+        </p>
+        {demo && first && (
+          <div className="row">
+            <a href={href(first.name, "reviews", 1)}><button className="primary big">Open the sample review →</button></a>
+            <a href={href(first.name, "files", `${first.defaultBranch}@LATEST`)}><button className="big">Browse the sample project</button></a>
+          </div>
+        )}
+        <ol className="steps">
+          <li><b>Browse</b><span>Open any file at any revision. Blueprints, images and 3D models get a real preview.</span></li>
+          <li><b>Review</b><span>Open a review from a feature branch. Every changed asset shows before and after.</span></li>
+          <li><b>Discuss</b><span>Comment on code lines or pin comments onto a texture, then approve or request changes.</span></li>
+        </ol>
+      </section>
+      <h2>Repositories</h2>
+      {!data.length && <div className="empty">No repositories configured yet. Add one to <code>lorescope.json</code> (see the README) and restart.</div>}
       <div className="repo-grid">
         {data.map((r) => (
           <a key={r.name} href={href(r.name)} className="card repo-card" style={{ color: "inherit" }}>
-            <h2>{r.name}</h2>
+            <h2>📦 {r.name}</h2>
             <div className="muted mono">{r.url}</div>
             {r.description && <p>{r.description}</p>}
           </a>
@@ -136,6 +156,7 @@ function Files({ repo, rev, path }: { repo: RepoDetail; rev: string; path: strin
       ) : !listing.data ? (
         <div className="empty">Loading…</div>
       ) : (
+        <>
         <div className="card">
           <ul className="list">
             {path && (
@@ -154,8 +175,23 @@ function Files({ repo, rev, path }: { repo: RepoDetail; rev: string; path: strin
             {listing.data.length === 0 && <li className="muted">Empty</li>}
           </ul>
         </div>
+        {listing.data.find((e) => /^readme\.md$/i.test(e.name)) && (
+          <Readme repo={repo.name} rev={rev} path={listing.data.find((e) => /^readme\.md$/i.test(e.name))!.path} />
+        )}
+        </>
       )}
     </>
+  );
+}
+
+function Readme({ repo, rev, path }: { repo: string; rev: string; path: string }) {
+  const { data } = useAsync(async () => (await fetch(api.rawUrl(repo, rev, path))).text(), [repo, rev, path]);
+  if (!data) return null;
+  return (
+    <div className="card" style={{ marginTop: 16 }}>
+      <div className="card-head"><span className="icon">📖</span><b>{path.split("/").pop()}</b></div>
+      <div className="card-body markdown" dangerouslySetInnerHTML={{ __html: renderMarkdown(data) }} />
+    </div>
   );
 }
 

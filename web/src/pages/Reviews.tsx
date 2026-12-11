@@ -184,6 +184,7 @@ function ReviewPage({ repo, id, onChange }: { repo: RepoDetail; id: number; onCh
       )}
 
       <h2>Files</h2>
+      {me && !closed && <div className="tip">💡 Click a line number in a code diff to comment on that line. Click on a changed image to pin a comment to that spot.</div>}
       {data.comparisonError && <div className="error">Could not compare branches: {data.comparisonError}</div>}
       {comparison && (
         <ChangeList

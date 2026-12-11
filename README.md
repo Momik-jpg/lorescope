@@ -11,7 +11,16 @@ Browse repositories, review branches and see what actually changed in your game 
 ![Node 22+](https://img.shields.io/badge/node-%E2%89%A522-3c873a)
 ![Lore 0.15](https://img.shields.io/badge/Lore-0.15-f5b942)
 
-<img src="docs/screenshots/review.png" alt="A review in Lorescope: a branch with Blueprint, texture, mesh and code changes" width="900" />
+<p>
+  <a href="#try-it-in-one-minute"><b>Try the demo</b></a> ·
+  <a href="#connect-your-lore-server"><b>Connect your server</b></a> ·
+  <a href="docs/media/lorescope-demo.mp4"><b>Watch the video (MP4)</b></a> ·
+  <a href="#faq"><b>FAQ</b></a>
+</p>
+
+<img src="docs/media/lorescope-demo.gif" alt="Walkthrough: browsing files, opening a Blueprint, reviewing a branch with mesh, texture and code diffs, pinning comments and approving" width="860" />
+
+<sub>80 seconds, no sound: browse, open a Blueprint, review a branch, compare a mesh and a texture, comment and approve.</sub>
 
 </div>
 
@@ -38,7 +47,7 @@ Lorescope sits next to your Lore server and gives the team one place to look at 
 
 ## Try it in one minute
 
-You need Node.js 22.13 or newer. The demo mode serves a built-in sample project, so you don't need a Lore server for it.
+You need [Node.js](https://nodejs.org) 22.13 or newer. The demo serves a built-in sample game project, so you don't need a Lore server for it. It works the same on Windows, macOS and Linux.
 
 ```bash
 git clone https://github.com/Momik-jpg/lorescope.git
@@ -47,12 +56,29 @@ npm install
 npm run demo
 ```
 
-Open http://127.0.0.1:3000, sign in with any name, and open the `arena-shooter` repository. Go to **Reviews → New review** and pick `hero-dash` into `main` to see every kind of diff.
+Then open **http://127.0.0.1:3000** and:
+
+1. Click **Open the sample review**. It's a branch called `hero-dash` with a changed Blueprint, mesh, texture and C++ file.
+2. Type any name in the yellow bar so your comments carry it.
+3. Scroll through the files: switch the texture to **Swipe** or **Difference**, drag a 3D view, click a code line number to comment, click on the texture to pin a comment.
+4. Press **Approve** at the top.
+
+## How to use it
+
+| I want to... | Do this |
+| --- | --- |
+| Look at a file at an older revision | **History** → pick a revision → **Browse files**, or open the file and use **File history** on the right |
+| See what a commit changed | **History** → click its message. Every changed file shows before and after |
+| Ask for a review of my branch | **Reviews** → **New review** → pick your branch and the branch it should go into |
+| Comment on a line of code | In a review, click the line number in the diff |
+| Comment on a spot in a texture | In a review, click on the new image, type, **Pin comment** |
+| Approve | **Approve** at the top of the review. One **Request changes** from anyone marks it as needing work |
+| Merge | Run the commands under **Merge from the command line**, then **Mark as merged** |
 
 ## Connect your Lore server
 
 1. Install the Lore CLI on the machine that runs Lorescope ([Epic's install guide](https://epicgames.github.io/lore/how-to/install-lore-cli/)). Lorescope calls `lore` for every read.
-2. Create `lorescope.json` next to `package.json`:
+2. Copy `lorescope.example.json` to `lorescope.json` and fill in your repositories:
 
    ```json
    {
@@ -166,6 +192,26 @@ npm run typecheck
 ```
 
 Code layout: `server/src` (API, Lore CLI backend, `.uasset` reader, demo backend), `web/src` (React UI), `shared` (types used by both), `scripts` (seeding a real Lore server).
+
+## FAQ
+
+**Does Lorescope change anything in my Lore repositories?**
+No. It only reads. Reviews, comments and approvals are stored in Lorescope's own SQLite file (`data/lorescope.db`). Merging stays in the Lore CLI.
+
+**Do I need Unreal Engine on the server?**
+No. The `.uasset` reader is plain TypeScript and needs no engine.
+
+**How much disk does it use?**
+The repository instances are bare, so no working files are written. File contents are fetched on demand and a small in-memory cache keeps recently viewed files.
+
+**Can several people use it at once?**
+Yes. Put it on a machine your team can reach and use an authenticating proxy for sign-in (see [Sign-in](#sign-in)).
+
+**Does it work with UEFN projects?**
+Not yet. Epic says UEFN's hosted Lore uses a different compression format that open source Lore tools can't read; they are moving it to the open format.
+
+**Is this made by Epic?**
+No, see [Relation to Epic's plans](#relation-to-epics-plans).
 
 ## License
 

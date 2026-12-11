@@ -23,6 +23,30 @@ function Login({ proxyUser }: { proxyUser: string | null }) {
   );
 }
 
+function SignInBanner() {
+  const [draft, setDraft] = useState("");
+  const [hidden, setHidden] = useState(false);
+  if (hidden || currentUser()) return null;
+  return (
+    <form
+      className="signin-banner"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (/^[\w.@-]{1,64}$/.test(draft)) {
+          setCurrentUser(draft);
+          location.reload();
+        }
+      }}
+    >
+      <span>👋 Pick a name to comment, approve and open reviews.</span>
+      <input type="text" placeholder="e.g. maya" value={draft} onChange={(e) => setDraft(e.target.value)} />
+      <button className="primary" type="submit" disabled={!/^[\w.@-]{1,64}$/.test(draft)}>Continue</button>
+      <span className="spacer" />
+      <button type="button" onClick={() => setHidden(true)}>Just look around</button>
+    </form>
+  );
+}
+
 export function App() {
   const route = useRoute();
   const info = useAsync(() => api.info(), []);
@@ -37,7 +61,10 @@ export function App() {
         <a href="https://github.com/Momik-jpg/lorescope" className="muted">GitHub</a>
         <Login proxyUser={info.data?.proxyAuth ? info.data.user : null} />
       </header>
-      <main>{repo ? <RepoPage key={repo} name={repo} rest={rest} /> : <Home />}</main>
+      <main>
+        {repo && info.data && !info.data.proxyAuth && <SignInBanner />}
+        {repo ? <RepoPage key={repo} name={repo} rest={rest} /> : <Home />}
+      </main>
     </>
   );
 }

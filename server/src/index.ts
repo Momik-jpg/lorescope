@@ -41,6 +41,23 @@ function loadConfig(): Config {
   };
 }
 
+/** Give the demo a review with a conversation, so there is something to open right away. */
+function seedDemoReview(reviews: ReviewStore) {
+  const repo = "arena-shooter";
+  if (reviews.list(repo, "all").length > 0) return;
+  const r = reviews.create({
+    repo,
+    title: "Hero dash ability",
+    description: "Adds a dash with a Niagara trail, repaints the crate and makes it 20% bigger.\nPlease check the crate stripe and the new Blueprint functions.",
+    sourceBranch: "hero-dash",
+    targetBranch: "main",
+    author: "lena",
+  });
+  reviews.addComment(r.id, { author: "maya", body: "The warning stripe reads too bright next to the wood. Can we tone it down?", path: "Content/Textures/T_Crate_D.png", anchor: "0.3,0.5" });
+  reviews.addComment(r.id, { author: "jonas", body: "Where is DashStrength declared? I only see it used here.", path: "Source/Arena/HeroCharacter.cpp", anchor: "L13" });
+  reviews.addComment(r.id, { author: "maya", body: "The Blueprint diff makes this easy to check: Dash and ResetDash are new, EventGraph grew from 11 to 21 nodes." });
+}
+
 async function main() {
   const config = loadConfig();
   let backend: LoreBackend;
@@ -55,9 +72,11 @@ async function main() {
   const webRoot = [resolve(here, "../../../web"), resolve(here, "../../dist/web")].find((p) =>
     existsSync(resolve(p, "index.html")),
   );
+  const reviews = new ReviewStore(resolve(config.dataDir, config.demo ? "demo.db" : "lorescope.db"));
+  if (config.demo) seedDemoReview(reviews);
   const app = buildApp({
     backend,
-    reviews: new ReviewStore(resolve(config.dataDir, "lorescope.db")),
+    reviews,
     webRoot,
     authHeader: config.authHeader,
     logger: true,
