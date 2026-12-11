@@ -1,0 +1,110 @@
+import { api } from "../api";
+import { previewKind } from "../../../shared/preview";
+import type { FileChange, ReviewComment } from "../../../shared/types";
+import { ImageCompare, type Pin } from "./ImageCompare";
+import { ModelCompare } from "./ModelViewer";
+import { TextDiff, TextView } from "./TextView";
+import { UAssetDiffView, UAssetView } from "./UAssetView";
+
+/** Preview of one file at one revision. */
+export function FilePreview({ repo, rev, path }: { repo: string; rev: string; path: string }) {
+  const url = api.rawUrl(repo, rev, path);
+  switch (previewKind(path)) {
+    case "image":
+      return <ImageCompare before={null} after={url} />;
+    case "model":
+      return <ModelCompare before={null} after={url} path={path} />;
+    case "uasset":
+      return <UAssetView repo={repo} rev={rev} path={path} />;
+    case "audio":
+      return <audio controls src={url} style={{ width: "100%" }} />;
+    case "video":
+      return <video controls src={url} style={{ maxWidth: "100%" }} />;
+    case "text":
+      return <TextView url={url} path={path} />;
+    default:
+      return (
+        <div className="empty">
+          No preview for this file type. <a href={url} download>Download</a>
+        </div>
+      );
+  }
+}
+
+/** Before/after view of one changed file. */
+export function ChangeViewer({
+  repo, from, to, change, comments = [], onComment,
+}: {
+  repo: string;
+  from: string;
+  to: string;
+  change: FileChange;
+  comments?: ReviewComment[];
+  onComment?: (anchor: string, body: string) => Promise<void>;
+}) {
+  const oldPath = change.oldPath ?? change.path;
+  const before = change.kind === "added" ? null : api.rawUrl(repo, from, oldPath);
+  const after = change.kind === "deleted" ? null : api.rawUrl(repo, to, change.path);
+  const kind = previewKind(change.path);
+
+  if (kind === "image") {
+    const pins: Pin[] = comments
+      .filter((c) => c.anchor?.includes(","))
+      .map((c, i) => {
+        const [x, y] = c.anchor!.split(",").map(Number);
+        return { id: c.id, x: x!, y: y!, label: String(i + 1), title: `${c.author}: ${c.body}` };
+      });
+    return (
+      <ImageCompare
+        before={before}
+        after={after}
+        pins={pins}
+        onPick={
+          onComment && after
+            ? (x, y) => {
+                const body = window.prompt("Comment on this spot:");
+                if (body?.trim()) void onComment(`${x.toFixed(4)},${y.toFixed(4)}`, body);
+              }
+            : undefined
+        }
+      />
+    );
+  }
+  if (kind === "model") return <ModelCompare before={before} after={after} path={change.path} />;
+  if (kind === "uasset") {
+    if (change.kind === "deleted") return <UAssetView repo={repo} rev={from} path={oldPath} />;
+    if (change.kind === "added") return <UAssetView repo={repo} rev={to} path={change.path} />;
+    return <UAssetDiffView repo={repo} from={from} to={to} path={change.path} oldPath={change.oldPath} />;
+  }
+  if (kind === "text") {
+    return (
+      <TextDiff
+        repo={repo}
+        from={from}
+        to={to}
+        path={change.path}
+        oldPath={change.oldPath}
+        comments={comments}
+        onComment={onComment ? (line, body) => onComment(`L${line}`, body) : undefined}
+      />
+    );
+  }
+  if (kind === "audio") {
+    return (
+      <div className="side-by-side">
+        <div>{before && <audio controls src={before} />}</div>
+        <div>{after && <audio controls src={after} />}</div>
+      </div>
+    );
+  }
+  return (
+    <div className="empty">
+      Binary file changed. {before && <a href={before} download>Before</a>} {after && <a href={after} download>After</a>}
+    </div>
+  );
+}
+
+export function changeIcon(path: string, type: "file" | "dir" = "file") {
+  if (type === "dir") return "📁";
+  return { image: "🖼️", model: "🧊", uasset: "🔷", audio: "🔊", video: "🎞️", text: "📄", binary: "📦" }[previewKind(path)];
+}

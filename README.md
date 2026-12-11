@@ -1,0 +1,172 @@
+<div align="center">
+
+<img src="web/public/favicon.svg" width="72" alt="" />
+
+# Lorescope
+
+**A self-hosted web UI for [Lore](https://github.com/EpicGames/lore), Epic's open source version control.**
+Browse repositories, review branches and see what actually changed in your game assets: Blueprints, textures and meshes, right in the browser.
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-informational)](LICENSE)
+![Node 22+](https://img.shields.io/badge/node-%E2%89%A522-3c873a)
+![Lore 0.15](https://img.shields.io/badge/Lore-0.15-f5b942)
+
+<img src="docs/screenshots/review.png" alt="A review in Lorescope: a branch with Blueprint, texture, mesh and code changes" width="900" />
+
+</div>
+
+## Why
+
+Lore handles huge binary projects well, but reviewing a change in one still means syncing it and opening every file in the editor. A pull request on GitHub shows you `Binary file changed`. That is useless for a team where most changes are art.
+
+Lorescope sits next to your Lore server and gives the team one place to look at changes before they land:
+
+- **Blueprint diffs without opening Unreal.** Lorescope reads `.uasset` and `.umap` headers directly. It shows the parent class, graphs and node counts, functions and components, and what changed between two versions.
+- **Texture review.** Compare images side by side, with a swipe slider, as onion skin or as a pixel difference. Pin comments to a spot on the image.
+- **Mesh review.** Two synced 3D viewports for glTF, GLB, FBX, OBJ and STL, with vertex, triangle and bounds deltas.
+- **Code review.** Syntax-highlighted diffs with line comments.
+- **Reviews for branches.** Open a review from one branch into another, discuss it, approve or request changes.
+- **Self-hosted, small.** One Node process plus the `lore` CLI. Review data lives in a single SQLite file.
+
+| Blueprint diff | Texture difference | Mesh compare |
+| --- | --- | --- |
+| <img src="docs/screenshots/blueprint-diff.png" alt="Blueprint diff" /> | <img src="docs/screenshots/texture-difference.png" alt="Texture difference view" /> | <img src="docs/screenshots/mesh-compare.png" alt="Mesh comparison" /> |
+
+| Blueprint file view | Texture swipe with a pinned comment | Line comments on code |
+| --- | --- | --- |
+| <img src="docs/screenshots/blueprint-file.png" alt="Blueprint file" /> | <img src="docs/screenshots/texture-swipe.png" alt="Texture swipe" /> | <img src="docs/screenshots/code-comment.png" alt="Code comment" /> |
+
+## Try it in one minute
+
+You need Node.js 22.13 or newer. The demo mode serves a built-in sample project, so you don't need a Lore server for it.
+
+```bash
+git clone https://github.com/Momik-jpg/lorescope.git
+cd lorescope
+npm install
+npm run demo
+```
+
+Open http://127.0.0.1:3000, sign in with any name, and open the `arena-shooter` repository. Go to **Reviews → New review** and pick `hero-dash` into `main` to see every kind of diff.
+
+## Connect your Lore server
+
+1. Install the Lore CLI on the machine that runs Lorescope ([Epic's install guide](https://epicgames.github.io/lore/how-to/install-lore-cli/)). Lorescope calls `lore` for every read.
+2. Create `lorescope.json` next to `package.json`:
+
+   ```json
+   {
+     "host": "0.0.0.0",
+     "port": 3000,
+     "repos": [
+       { "name": "my-game", "url": "lore://lore.example.com:41337/my-game" }
+     ]
+   }
+   ```
+
+3. Build and start:
+
+   ```bash
+   npm run build
+   npm start
+   ```
+
+On first start, Lorescope makes a bare instance of each repository under `data/instances` (no working files are written). It reads branches, history, trees and files from the server on demand and caches immutable revisions.
+
+### Settings
+
+Every setting can come from `lorescope.json` or from the environment.
+
+| `lorescope.json` | Environment | Default | Meaning |
+| --- | --- | --- | --- |
+| `host` | `HOST` | `127.0.0.1` | Address to listen on |
+| `port` | `PORT` | `3000` | Port to listen on |
+| `dataDir` | `LORESCOPE_DATA` | `./data` | Instances and the review database |
+| `repos` | `LORESCOPE_REPOS` | none | Repositories, as a list or `name=url,name=url` |
+| `loreBin` | `LORE_BIN` | `lore` | Path to the Lore CLI |
+| `authHeader` | `LORESCOPE_AUTH_HEADER` | none | Header with the user name, set by your auth proxy |
+| `demo` | `LORESCOPE_DEMO` | on when no repos are set | Serve the built-in sample project |
+
+For a Lore server that needs authentication, sign the CLI in once on that machine (`lore login`) or pass `LORE_ACCESS_TOKEN` to the process, as the Lore docs describe.
+
+### Sign-in
+
+Lorescope has no accounts of its own. Without `authHeader`, people type their name in the top bar, which is fine on a trusted LAN or behind a VPN. For anything else, put Lorescope behind an authenticating reverse proxy (oauth2-proxy, Authelia, Cloudflare Access, Tailscale...) and set `authHeader` to the header it passes, such as `remote-user`. Lorescope then takes the name only from that header.
+
+## Run it end to end against a real Lore server
+
+```bash
+# 1. Start a throwaway Lore server (see Epic's quickstart for installing it)
+loreserver &
+
+# 2. Push the sample project into it, with a feature branch
+npx tsx scripts/seed-lore.ts lore://127.0.0.1:41337/arena-shooter
+
+# 3. Point Lorescope at it
+LORESCOPE_REPOS="arena-shooter=lore://127.0.0.1:41337/arena-shooter" npm start
+```
+
+The same setup runs the integration test: `LORESCOPE_TEST_LORE_URL=lore://127.0.0.1:41337/arena-shooter npm test`.
+
+### Docker
+
+`Dockerfile` builds Lorescope and installs the Lore CLI from Epic's releases. `docker-compose.yml` adds a Lore server built from Epic's repository. Both are new; please open an issue if they don't work for you.
+
+```bash
+docker compose up
+```
+
+## What it can preview
+
+| Kind | Formats | Single file | Change view |
+| --- | --- | --- | --- |
+| Unreal packages | `.uasset`, `.umap` | Type, engine version, Blueprint graphs, functions, components, node types, dependencies | Added and removed functions, components and graphs; node count changes per graph and per node type |
+| Images | PNG, JPEG, GIF, WebP, BMP, SVG, AVIF, **TGA** | Zoomed pixel view | Side by side, swipe, onion skin, difference, pinned comments |
+| 3D models | glTF, GLB, FBX, OBJ, STL | Orbit viewer, wireframe | Two synced viewers, mesh statistics |
+| Text and code | C++, C#, shaders, config, JSON, Markdown and more | Highlighted source | Unified diff with line comments |
+| Audio and video | WAV, MP3, OGG, FLAC, MP4, WebM | Player | Before and after players |
+
+The `.uasset` reader is written from scratch in TypeScript and needs no engine. It reads the package summary, name, import and export tables of editor assets from UE 4.27 through 5.7. It does not read property values, and cooked or unversioned packages only show their name table.
+
+## How it works
+
+```
+browser ──► Lorescope (Fastify) ──► lore --json  ──► Lore server
+               │                      (bare instance per repo)
+               └──► SQLite: reviews, comments, verdicts
+```
+
+- **Lore access.** Every read is a `lore --json` call in a bare instance: `branch list --remote`, `revision history`, `revision info --delta`, `repository dump`, `file write`, `branch diff`. Results for full revision signatures are cached, since Lore revisions are immutable.
+- **Reviews.** Lore stores revisions; Lorescope stores the conversation around them. A review compares the source branch head with the point where it forked from the target branch, using Lore's own branch diff.
+- **Merging** is still done with the Lore CLI (the review page shows the commands), and the review is then marked as merged.
+
+## Relation to Epic's plans
+
+Lorescope is a community project and is not affiliated with Epic Games. Epic's [Lore roadmap](https://github.com/EpicGames/lore/blob/main/docs/roadmap.md) lists an official "Lore Web" for 2027. Lorescope is usable today and focuses on asset review, which should stay useful next to an official client. If Lore Web ships with an extension point, the asset viewers are meant to move there.
+
+## Roadmap
+
+- Merge from the browser for reviews without conflicts
+- File locks view (who holds which asset)
+- Thumbnails embedded in `.uasset` files, and texture assets inside packages
+- Material graph summary and DataTable diffs
+- Webhooks and notifications for new reviews
+- Image diff for DDS and EXR
+
+Ideas and pull requests are welcome.
+
+## Development
+
+```bash
+npm install
+npm run dev        # API on :3000 with the demo backend, restarts on change
+npm run dev:web    # Vite dev server on :5173, proxies /api
+npm test           # unit and API tests
+npm run typecheck
+```
+
+Code layout: `server/src` (API, Lore CLI backend, `.uasset` reader, demo backend), `web/src` (React UI), `shared` (types used by both), `scripts` (seeding a real Lore server).
+
+## License
+
+MIT, see [LICENSE](LICENSE). Lore, Unreal and Unreal Engine are trademarks of Epic Games, Inc.

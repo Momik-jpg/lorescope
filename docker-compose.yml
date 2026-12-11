@@ -1,0 +1,30 @@
+# Lore server + Lorescope in one go. Push to lore://localhost:41337/<repo>,
+# browse at http://localhost:3000.
+services:
+  loreserver:
+    # Built from Epic's repository (compiling takes a while and several GB of RAM).
+    # See Lore's "Deploy a local Lore Server" guide for persistent storage and TLS.
+    build:
+      context: https://github.com/EpicGames/lore.git#main
+      dockerfile: lore-server/Dockerfile
+    platform: linux/amd64
+    ports:
+      - "41337:41337/tcp"
+      - "41337:41337/udp"
+      - "41339:41339"
+
+  lorescope:
+    build: .
+    depends_on: [loreserver]
+    ports:
+      - "3000:3000"
+    environment:
+      # name=url pairs, comma separated
+      LORESCOPE_REPOS: "my-game=lore://loreserver:41337/my-game"
+      # Set when an authenticating reverse proxy passes the user name:
+      # LORESCOPE_AUTH_HEADER: remote-user
+    volumes:
+      - lorescope-data:/data
+
+volumes:
+  lorescope-data:

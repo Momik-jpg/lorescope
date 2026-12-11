@@ -1,0 +1,316 @@
+import { ReviewsRouter } from "./Reviews";
+import { useState } from "react";
+import { api, currentUser, type RepoDetail } from "../api";
+import { go, href, shortRev, timeAgo, useAsync, formatBytes } from "../lib/router";
+import { ChangeViewer, changeIcon, FilePreview } from "../components/Preview";
+import type { FileChange } from "../../../shared/types";
+import { previewKind } from "../../../shared/preview";
+
+export function Home() {
+  const { data, error } = useAsync(() => api.repos(), []);
+  if (error) return <div className="error">{error}</div>;
+  if (!data) return <div className="empty">Loading…</div>;
+  if (!data.length) return <div className="empty">No repositories configured. See the README for how to add one.</div>;
+  return (
+    <>
+      <h1>Repositories</h1>
+      <p className="muted">Lore repositories this server mirrors.</p>
+      <div className="repo-grid">
+        {data.map((r) => (
+          <a key={r.name} href={href(r.name)} className="card repo-card" style={{ color: "inherit" }}>
+            <h2>{r.name}</h2>
+            <div className="muted mono">{r.url}</div>
+            {r.description && <p>{r.description}</p>}
+          </a>
+        ))}
+      </div>
+    </>
+  );
+}
+
+function RepoHeader({ repo, tab, branch }: { repo: RepoDetail; tab: string; branch: string }) {
+  return (
+    <>
+      <div className="row">
+        <h1 style={{ margin: 0 }}>
+          <a href={href(repo.name)} style={{ color: "inherit" }}>{repo.name}</a>
+        </h1>
+        <span className="muted mono">{repo.url}</span>
+      </div>
+      <div className="tabs">
+        <a className={tab === "files" ? "active" : ""} href={href(repo.name, "files", `${branch}@LATEST`)}>Files</a>
+        <a className={tab === "history" ? "active" : ""} href={href(repo.name, "history", branch)}>History</a>
+        <a className={tab === "reviews" ? "active" : ""} href={href(repo.name, "reviews")}>
+          Reviews {repo.openReviews > 0 && <span className="badge open">{repo.openReviews}</span>}
+        </a>
+      </div>
+    </>
+  );
+}
+
+function BranchPicker({ repo, value, onChange }: { repo: RepoDetail; value: string; onChange: (b: string) => void }) {
+  return (
+    <select value={value} onChange={(e) => onChange(e.target.value)}>
+      {repo.branches.map((b) => (
+        <option key={b.name} value={b.name}>
+          ⑂ {b.name}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+export function RepoPage({ name, rest }: { name: string; rest: string[] }) {
+  const { data: repo, error, reload } = useAsync(() => api.repo(name), [name]);
+  if (error) return <div className="error">{error}</div>;
+  if (!repo) return <div className="empty">Loading…</div>;
+  const [tab = "files", ...args] = rest;
+  const branchOfRev = (rev: string) => rev.replace(/@.*$/, "");
+
+  if (tab === "files") {
+    const rev = args[0] ?? `${repo.defaultBranch}@LATEST`;
+    const branch = rev.includes("@") ? branchOfRev(rev) : repo.defaultBranch;
+    return (
+      <>
+        <RepoHeader repo={repo} tab="files" branch={branch} />
+        <Files repo={repo} rev={rev} path={args.slice(1).join("/")} />
+      </>
+    );
+  }
+  if (tab === "history") {
+    const branch = args[0] ?? repo.defaultBranch;
+    return (
+      <>
+        <RepoHeader repo={repo} tab="history" branch={branch} />
+        <History repo={repo} branch={branch} />
+      </>
+    );
+  }
+  if (tab === "revision") {
+    return (
+      <>
+        <RepoHeader repo={repo} tab="history" branch={repo.defaultBranch} />
+        <RevisionPage repo={repo} id={args[0]!} />
+      </>
+    );
+  }
+  if (tab === "reviews") {
+    return (
+      <>
+        <RepoHeader repo={repo} tab="reviews" branch={repo.defaultBranch} />
+        <ReviewsRouter repo={repo} args={args} onChange={reload} />
+      </>
+    );
+  }
+  return <div className="error">Unknown page</div>;
+}
+
+
+function Files({ repo, rev, path }: { repo: RepoDetail; rev: string; path: string }) {
+  const parentPath = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
+  const listing = useAsync(() => api.tree(repo.name, rev, path), [repo.name, rev, path]);
+  // A path that is not a directory is a file: list its parent for context.
+  const isFile = Boolean(path) && listing.error !== null;
+  const branch = rev.includes("@") ? rev.replace(/@.*$/, "") : null;
+  const crumbs = path ? path.split("/") : [];
+
+  return (
+    <>
+      <div className="row" style={{ marginBottom: 12 }}>
+        {branch && <BranchPicker repo={repo} value={branch} onChange={(b) => go(repo.name, "files", `${b}@LATEST`, path)} />}
+        {!branch && <span className="badge">at {shortRev(rev)}</span>}
+        <div className="crumbs">
+          <a href={href(repo.name, "files", rev)}>{repo.name}</a>
+          {crumbs.map((c, i) => (
+            <span key={i} className="row" style={{ gap: 4 }}>
+              <span className="sep">/</span>
+              <a href={href(repo.name, "files", rev, ...crumbs.slice(0, i + 1))}>{c}</a>
+            </span>
+          ))}
+        </div>
+      </div>
+      {isFile ? (
+        <FileView repo={repo} rev={rev} path={path} branch={branch} parentPath={parentPath} />
+      ) : listing.error ? (
+        <div className="error">{listing.error}</div>
+      ) : !listing.data ? (
+        <div className="empty">Loading…</div>
+      ) : (
+        <div className="card">
+          <ul className="list">
+            {path && (
+              <li>
+                <span className="icon">↩</span>
+                <a href={href(repo.name, "files", rev, parentPath)}>..</a>
+              </li>
+            )}
+            {listing.data.map((e) => (
+              <li key={e.path}>
+                <span className="icon">{changeIcon(e.path, e.type)}</span>
+                <a className="grow" href={href(repo.name, "files", rev, e.path)}>{e.name}</a>
+                <span className="muted">{formatBytes(e.size)}</span>
+              </li>
+            ))}
+            {listing.data.length === 0 && <li className="muted">Empty</li>}
+          </ul>
+        </div>
+      )}
+    </>
+  );
+}
+
+function FileView({ repo, rev, path, branch }: { repo: RepoDetail; rev: string; path: string; branch: string | null; parentPath: string }) {
+  const hist = useAsync(() => api.fileHistory(repo.name, path, branch ?? undefined), [repo.name, path, branch]);
+  return (
+    <div className="split">
+      <div className="card">
+        <div className="card-head">
+          <span className="icon">{changeIcon(path)}</span>
+          <b className="grow">{path.split("/").pop()}</b>
+          <a href={api.rawUrl(repo.name, rev, path)} download={path.split("/").pop()}>Download</a>
+        </div>
+        <div className="card-body">
+          <FilePreview repo={repo.name} rev={rev} path={path} />
+        </div>
+      </div>
+      <div className="card">
+        <div className="card-head"><b>File history</b></div>
+        <ul className="list">
+          {hist.data?.map((r) => (
+            <li key={r.id} style={{ display: "block" }}>
+              <a href={href(repo.name, "revision", r.id)}>{r.message.split("\n")[0]}</a>
+              <div className="muted" style={{ fontSize: 12 }}>
+                {r.author} · {timeAgo(r.timestamp)} · <a href={href(repo.name, "files", r.id, path)}>view</a>
+              </div>
+            </li>
+          ))}
+          {hist.error && <li className="muted">{hist.error}</li>}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+function History({ repo, branch }: { repo: RepoDetail; branch: string }) {
+  const { data, error } = useAsync(() => api.history(repo.name, branch, 100), [repo.name, branch]);
+  return (
+    <>
+      <div className="row" style={{ marginBottom: 12 }}>
+        <BranchPicker repo={repo} value={branch} onChange={(b) => go(repo.name, "history", b)} />
+      </div>
+      {error && <div className="error">{error}</div>}
+      <div className="card">
+        <ul className="list">
+          {data?.map((r) => (
+            <li key={r.id}>
+              <div className="grow">
+                <a href={href(repo.name, "revision", r.id)}>{r.message.split("\n")[0]}</a>
+                <div className="muted" style={{ fontSize: 12 }}>
+                  {r.author} · {timeAgo(r.timestamp)}
+                </div>
+              </div>
+              {r.number !== null && <span className="badge">#{r.number}</span>}
+              <a className="mono" href={href(repo.name, "files", r.id)} title="Browse files at this revision">{shortRev(r.id)}</a>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </>
+  );
+}
+
+export function ChangeList({
+  repo, from, to, changes, commentsFor, onComment,
+}: {
+  repo: string; from: string; to: string; changes: FileChange[];
+  commentsFor?: (path: string) => import("../../../shared/types").ReviewComment[];
+  onComment?: (path: string, anchor: string, body: string) => Promise<void>;
+}) {
+  const [allOpen, setAllOpen] = useState(changes.length <= 8);
+  return (
+    <>
+      <div className="row" style={{ marginBottom: 8 }}>
+        <b>{changes.length} file{changes.length === 1 ? "" : "s"} changed</b>
+        <span className="spacer" />
+        <button onClick={() => setAllOpen(!allOpen)}>{allOpen ? "Collapse all" : "Expand all"}</button>
+      </div>
+      {changes.map((c) => (
+        <details key={`${c.path}-${allOpen}`} className="card file-change" open={allOpen}>
+          <summary className="card-head">
+            <span className="icon">{changeIcon(c.path)}</span>
+            <span className="grow mono">{c.oldPath ? `${c.oldPath} → ${c.path}` : c.path}</span>
+            {commentsFor && commentsFor(c.path).length > 0 && <span className="badge">💬 {commentsFor(c.path).length}</span>}
+            <span className={`badge ${c.kind}`}>{c.kind}</span>
+          </summary>
+          <div className="card-body">
+            <ChangeViewer
+              repo={repo}
+              from={from}
+              to={to}
+              change={c}
+              comments={commentsFor?.(c.path)}
+              onComment={onComment ? (anchor, body) => onComment(c.path, anchor, body) : undefined}
+            />
+            {commentsFor && previewKind(c.path) !== "text" && <FileComments comments={commentsFor(c.path)} onComment={onComment ? (body) => onComment(c.path, "", body) : undefined} />}
+          </div>
+        </details>
+      ))}
+    </>
+  );
+}
+
+function FileComments({ comments, onComment }: { comments: import("../../../shared/types").ReviewComment[]; onComment?: (body: string) => Promise<void> }) {
+  const [draft, setDraft] = useState("");
+  let pin = 0;
+  return (
+    <div style={{ marginTop: 12 }}>
+      {comments.map((c) => (
+        <div className="comment" key={c.id}>
+          <div className="meta">
+            {c.anchor?.includes(",") && <span className="badge" style={{ marginRight: 6 }}>📍 {++pin}</span>}
+            <b>{c.author}</b> · {timeAgo(c.createdAt)}
+          </div>
+          <p>{c.body}</p>
+        </div>
+      ))}
+      {onComment && (
+        <div className="row" style={{ marginTop: 8 }}>
+          <input type="text" style={{ flex: 1, width: "auto" }} placeholder="Comment on this file" value={draft} onChange={(e) => setDraft(e.target.value)} />
+          <button disabled={!draft.trim()} onClick={async () => { await onComment(draft); setDraft(""); }}>Comment</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function RevisionPage({ repo, id }: { repo: RepoDetail; id: string }) {
+  const { data, error } = useAsync(() => api.revision(repo.name, id), [repo.name, id]);
+  if (error) return <div className="error">{error}</div>;
+  if (!data) return <div className="empty">Loading…</div>;
+  const r = data.revision;
+  const parent = r.parents[0];
+  return (
+    <>
+      <div className="card">
+        <div className="card-body">
+          <h2 style={{ marginTop: 0 }}>{r.message.split("\n")[0]}</h2>
+          {r.message.includes("\n") && <pre className="muted">{r.message.split("\n").slice(1).join("\n").trim()}</pre>}
+          <div className="row muted">
+            <span>{r.author}</span>·<span>{timeAgo(r.timestamp)}</span>
+            {r.branch && (<>·<span>⑂ {r.branch}{r.number !== null ? ` #${r.number}` : ""}</span></>)}
+            ·<code>{r.id}</code>
+            <a href={href(repo.name, "files", r.id)}>Browse files</a>
+          </div>
+        </div>
+      </div>
+      <h2>Changes</h2>
+      {parent ? (
+        <ChangeList repo={repo.name} from={parent} to={r.id} changes={data.changes} />
+      ) : (
+        <ChangeList repo={repo.name} from={r.id} to={r.id} changes={data.changes} />
+      )}
+    </>
+  );
+}
+
+export { currentUser };
