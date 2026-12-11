@@ -39,5 +39,5 @@ First public version.
 - Previews and diffs for Unreal packages (Blueprint summary), images (including TGA), 3D models (glTF, GLB, FBX, OBJ, STL), code and text, audio and video.
 - Built-in demo repository, Docker setup, sign-in through a reverse proxy header.
 
-[0.2.0]: https://github.com/Momik-jpg/lorescope/compare/v0.1.0...v0.2.0
-[0.1.0]: https://github.com/Momik-jpg/lorescope/releases/tag/v0.1.0
+[0.2.0]: https://github.com/Momik-jpg/lorescope/releases/tag/v0.2.0
+[0.1.0]: https://github.com/Momik-jpg/lorescope/tree/e54bd79

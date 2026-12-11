@@ -47,12 +47,18 @@ jobs:
 
           Or with Docker: \`docker run -p 3000:3000 ghcr.io/${GITHUB_REPOSITORY,,}:${version} node dist/server/server/src/index.js --demo\`
           NOTES
-      - name: Create the GitHub release
+      - name: Create or update the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" "lorescope-${GITHUB_REF_NAME}.tar.gz" \
-            --title "Lorescope ${GITHUB_REF_NAME}" --notes-file notes.md --verify-tag
+          # A release made by hand on GitHub creates the tag first; then fill it in.
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" --title "Lorescope ${GITHUB_REF_NAME}" --notes-file notes.md
+            gh release upload "$GITHUB_REF_NAME" "lorescope-${GITHUB_REF_NAME}.tar.gz" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "lorescope-${GITHUB_REF_NAME}.tar.gz" \
+              --title "Lorescope ${GITHUB_REF_NAME}" --notes-file notes.md --verify-tag
+          fi
 
   image:
     runs-on: ubuntu-latest
