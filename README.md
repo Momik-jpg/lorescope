@@ -31,6 +31,7 @@ Lore handles huge binary projects well, but reviewing a change in one still mean
 Lorescope sits next to your Lore server and gives the team one place to look at changes before they land:
 
 - **Blueprint diffs without opening Unreal.** Lorescope reads `.uasset` and `.umap` headers directly. It shows the parent class, graphs and node counts, functions and components, and what changed between two versions.
+- **See every asset, not just its name.** The editor saves a rendered thumbnail inside most `.uasset` files. Lorescope shows it for meshes, materials, textures, Blueprints and animations, and compares old and new thumbnails in reviews with the same tools as images.
 - **Texture review.** Compare images side by side, with a swipe slider, as onion skin or as a pixel difference. Pin comments to a spot on the image.
 - **Mesh review.** Two synced 3D viewports for glTF, GLB, FBX, OBJ and STL, with vertex, triangle and bounds deltas.
 - **Code review.** Syntax-highlighted diffs with line comments.
@@ -134,6 +135,14 @@ LORESCOPE_REPOS="arena-shooter=lore://127.0.0.1:41337/arena-shooter" npm start
 
 The same setup runs the integration test: `LORESCOPE_TEST_LORE_URL=lore://127.0.0.1:41337/arena-shooter npm test`.
 
+To try it on your own project, replay its git history into Lore:
+
+```bash
+mkdir my-game-lore && cd my-game-lore
+lore repository create lore://127.0.0.1:41337/my-game
+python3 ../lorescope/scripts/git2lore.py ../my-game . range ROOT HEAD
+```
+
 ### Docker
 
 `Dockerfile` builds Lorescope and installs the Lore CLI from Epic's releases. `docker-compose.yml` adds a Lore server built from Epic's repository. Both are new; please open an issue if they don't work for you.
@@ -146,13 +155,17 @@ docker compose up
 
 | Kind | Formats | Single file | Change view |
 | --- | --- | --- | --- |
-| Unreal packages | `.uasset`, `.umap` | Type, engine version, Blueprint graphs, functions, components, node types, dependencies | Added and removed functions, components and graphs; node count changes per graph and per node type |
+| Unreal packages | `.uasset`, `.umap` | Editor thumbnail, type, engine version, Blueprint graphs, functions, components, node types, dependencies | Thumbnail compare (side by side, swipe, onion, difference, pins); added and removed functions, components and graphs; node count changes per graph and per node type |
 | Images | PNG, JPEG, GIF, WebP, BMP, SVG, AVIF, **TGA** | Zoomed pixel view | Side by side, swipe, onion skin, difference, pinned comments |
 | 3D models | glTF, GLB, FBX, OBJ, STL | Orbit viewer, wireframe | Two synced viewers, mesh statistics |
 | Text and code | C++, C#, shaders, config, JSON, Markdown and more | Highlighted source | Unified diff with line comments |
 | Audio and video | WAV, MP3, OGG, FLAC, MP4, WebM | Player | Before and after players |
 
-The `.uasset` reader is written from scratch in TypeScript and needs no engine. It reads the package summary, name, import and export tables of editor assets from UE 4.27 through 5.7. It does not read property values, and cooked or unversioned packages only show their name table.
+The `.uasset` reader is written from scratch in TypeScript and needs no engine. It reads the package summary, name, import, export and thumbnail tables of editor assets saved with UE 4.8 through 5.7. It does not read property values, and cooked or unversioned packages only show their name table.
+
+### Tested on a real project
+
+Lorescope is tested against [GASDocumentation](https://github.com/tranek/GASDocumentation), an open-source Unreal sample with 339 files and 259 assets saved with engines from UE 4.8 to 5.3. Its git history was replayed into a Lore server with `scripts/git2lore.py`: 41 revisions on three branches, including renamed folders. Every asset in it parses without errors, and 206 of them show their editor thumbnail. A review of the 222 files between two branches opens in under a second, because previews only load when you expand a file.
 
 ## How it works
 
@@ -174,7 +187,7 @@ Lorescope is a community project and is not affiliated with Epic Games. Epic's [
 
 - Merge from the browser for reviews without conflicts
 - File locks view (who holds which asset)
-- Thumbnails embedded in `.uasset` files, and texture assets inside packages
+- Full-resolution texture data from inside packages
 - Material graph summary and DataTable diffs
 - Webhooks and notifications for new reviews
 - Image diff for DDS and EXR
@@ -191,7 +204,7 @@ npm test           # unit and API tests
 npm run typecheck
 ```
 
-Code layout: `server/src` (API, Lore CLI backend, `.uasset` reader, demo backend), `web/src` (React UI), `shared` (types used by both), `scripts` (seeding a real Lore server).
+Code layout: `server/src` (API, Lore CLI backend, `.uasset` reader, demo backend), `web/src` (React UI), `shared` (types used by both), `scripts` (seeding a real Lore server, importing a git history).
 
 ## FAQ
 

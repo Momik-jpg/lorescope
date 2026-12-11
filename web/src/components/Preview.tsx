@@ -55,7 +55,16 @@ export function ChangeViewer({
   if (kind === "uasset") {
     if (change.kind === "deleted") return <UAssetView repo={repo} rev={from} path={oldPath} />;
     if (change.kind === "added") return <UAssetView repo={repo} rev={to} path={change.path} />;
-    return <UAssetDiffView repo={repo} from={from} to={to} path={change.path} oldPath={change.oldPath} />;
+    return (
+      <UAssetDiffView
+        repo={repo}
+        from={from}
+        to={to}
+        path={change.path}
+        oldPath={change.oldPath}
+        thumbs={(b, a) => <ImageChange before={b} after={a} comments={comments} onComment={onComment} />}
+      />
+    );
   }
   if (kind === "text") {
     return (

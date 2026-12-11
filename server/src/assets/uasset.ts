@@ -1,3 +1,4 @@
+import { decodePng, encodePng, swapRedBlue } from "./png.js";
 /**
  * Minimal, dependency-free reader for Unreal Engine package headers
  * (.uasset / .umap). It reads the package file summary, the name map,
@@ -83,8 +84,23 @@ export interface UAssetInfo {
   exports: UAssetExport[];
   /** Blueprint-specific summary derived from the export table. */
   blueprint: BlueprintSummary | null;
+  /** The editor thumbnail stored in the package, if any (fetch it with extractThumbnail). */
+  thumbnail: ThumbnailInfo | null;
   /** Non-fatal problems while reading (the summary may be partial). */
   warnings: string[];
+}
+
+export interface ThumbnailInfo {
+  objectName: string;
+  className: string;
+  width: number;
+  height: number;
+  format: "png" | "jpeg";
+}
+
+interface ThumbnailEntry extends ThumbnailInfo {
+  dataOffset: number;
+  dataLength: number;
 }
 
 export interface BlueprintSummary {
@@ -161,14 +177,19 @@ export function isUAsset(buf: Buffer): boolean {
   return buf.length >= 4 && buf.readUInt32LE(0) === PACKAGE_MAGIC;
 }
 
-export function parseUAsset(buf: Buffer): UAssetInfo {
+export interface ParseOptions {
+  /** File path or name of the package; helps pick the main object in older packages. */
+  fileName?: string;
+}
+
+export function parseUAsset(buf: Buffer, options: ParseOptions = {}): UAssetInfo {
   if (!isUAsset(buf)) throw new Error("not an Unreal package (bad magic)");
   const r = new Reader(buf);
   const warnings: string[] = [];
   r.skip(4);
 
   const legacyFileVersion = r.i32();
-  if (legacyFileVersion > -4 || legacyFileVersion < -9) {
+  if (legacyFileVersion > -2 || legacyFileVersion < -9) {
     warnings.push(`unsupported legacy file version ${legacyFileVersion}`);
   }
   if (legacyFileVersion !== -4) r.i32(); // LegacyUE3Version
@@ -215,6 +236,7 @@ export function parseUAsset(buf: Buffer): UAssetInfo {
 
   // The rest of the summary is only needed for the saved engine version.
   let engineVersion: string | null = null;
+  let thumbnailTableOffset = 0;
   if (unversioned) {
     warnings.push("unversioned (cooked) package: only the name map can be read without engine version mappings");
   }
@@ -224,7 +246,7 @@ export function parseUAsset(buf: Buffer): UAssetInfo {
     r.i32(); // DependsOffset
     if (ue4 >= UE4.STRING_ASSET_REFERENCES_MAP) r.skip(8);
     if (ue4 >= UE4.ADDED_SEARCHABLE_NAMES) r.skip(4);
-    r.i32(); // ThumbnailTableOffset
+    thumbnailTableOffset = r.i32();
     if (ue5 >= UE5.IMPORT_TYPE_HIERARCHIES) r.skip(8);
     if (ue5 < UE5.PACKAGE_SAVED_HASH) r.skip(16); // package guid
     if (!editorOnlyFiltered) {
@@ -337,11 +359,24 @@ export function parseUAsset(buf: Buffer): UAssetInfo {
     isAsset: e.isAsset,
   }));
 
-  const packageName = derivePackageName(folderName, names);
+  const shortName = options.fileName ? baseName(options.fileName) : null;
+  const packageName = derivePackageName(folderName, names, exports, shortName);
   const blueprint = summarizeBlueprint(exports);
-  const assetClass = detectAssetClass(exports, blueprint);
+  const assetClass = detectAssetClass(exports, blueprint, shortName ?? (packageName ? baseName(packageName) : null));
+  let thumbnail: ThumbnailInfo | null = null;
+  let thumbnailEntry: ThumbnailEntry | null = null;
+  try {
+    const entry = pickThumbnail(readThumbnailTable(buf, thumbnailTableOffset), shortName ?? (packageName ? baseName(packageName) : null));
+    if (entry) {
+      const { dataOffset: _o, dataLength: _l, ...info } = entry;
+      thumbnail = info;
+      thumbnailEntry = entry;
+    }
+  } catch (e) {
+    warnings.push(`could not read thumbnail table: ${(e as Error).message}`);
+  }
 
-  return {
+  const result: UAssetInfo = {
     assetClass,
     packageName,
     engineVersion,
@@ -355,15 +390,97 @@ export function parseUAsset(buf: Buffer): UAssetInfo {
     imports,
     exports,
     blueprint,
+    thumbnail,
     warnings,
   };
+  if (thumbnailEntry) thumbnailData.set(result, thumbnailEntry);
+  return result;
 }
 
-function derivePackageName(folderName: string, names: string[]): string | null {
+const thumbnailData = new WeakMap<UAssetInfo, ThumbnailEntry>();
+
+const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
+const JPEG_SIG = Buffer.from([0xff, 0xd8, 0xff]);
+
+/**
+ * The thumbnail table: the editor stores a small rendered preview of each asset
+ * (FObjectThumbnail) as PNG, or JPEG in newer engines, near the end of the header.
+ */
+function readThumbnailTable(buf: Buffer, offset: number): ThumbnailEntry[] {
+  if (offset <= 0 || offset >= buf.length) return [];
+  const r = new Reader(buf);
+  r.pos = offset;
+  const count = r.i32();
+  if (count < 0 || count > 10000) throw new RangeError(`implausible thumbnail count ${count}`);
+  const index: Array<{ className: string; objectName: string; at: number }> = [];
+  for (let i = 0; i < count; i++) {
+    const className = r.fstring();
+    const objectPath = r.fstring();
+    const at = r.i32();
+    index.push({ className, objectName: objectPath.split(/[.:]/).pop() ?? objectPath, at });
+  }
+  const out: ThumbnailEntry[] = [];
+  for (const t of index) {
+    if (t.at <= 0 || t.at + 12 > buf.length) continue;
+    r.pos = t.at;
+    const width = r.i32();
+    let height = r.i32();
+    if (height < 0) height = -height; // negative height marks JPEG data in UE5
+    const length = r.i32();
+    if (width <= 0 || width > 4096 || height > 4096 || length <= 0 || r.pos + length > buf.length) continue;
+    const head = buf.subarray(r.pos, r.pos + 4);
+    const format = head.subarray(0, 4).equals(PNG_SIG) ? "png" : head.subarray(0, 3).equals(JPEG_SIG) ? "jpeg" : null;
+    if (!format) continue;
+    out.push({ objectName: t.objectName, className: t.className, width, height, format, dataOffset: r.pos, dataLength: length });
+  }
+  return out;
+}
+
+function pickThumbnail(entries: ThumbnailEntry[], shortName: string | null): ThumbnailEntry | null {
+  return entries.find((e) => e.objectName === shortName) ?? entries[0] ?? null;
+}
+
+/** The editor thumbnail image of a package, as stored (PNG or JPEG), or null. */
+export function extractThumbnail(buf: Buffer, options: ParseOptions = {}): { mime: string; data: Buffer } | null {
+  const entry = thumbnailData.get(parseUAsset(buf, options));
+  if (!entry) return null;
+  const data = buf.subarray(entry.dataOffset, entry.dataOffset + entry.dataLength);
+  if (entry.format === "jpeg") return { mime: "image/jpeg", data };
+  // The editor writes its BGRA pixels into the PNG as if they were RGBA, so red
+  // and blue are swapped in the file. Swap them back.
+  try {
+    return { mime: "image/png", data: encodePng(swapRedBlue(decodePng(data))) };
+  } catch {
+    return { mime: "image/png", data };
+  }
+}
+
+function baseName(path: string): string {
+  return path.split("/").pop()!.replace(/\.[^.]*$/, "");
+}
+
+/** Objects every package carries that never are "the asset" itself. */
+const HOUSEKEEPING_CLASSES = new Set(["MetaData", "PackageMetaData", "Package", "ObjectRedirector"]);
+
+function isHousekeeping(e: UAssetExport): boolean {
+  return HOUSEKEEPING_CLASSES.has(e.className) || e.objectName.startsWith("Default__");
+}
+
+function derivePackageName(
+  folderName: string,
+  names: string[],
+  exports: UAssetExport[],
+  shortName: string | null,
+): string | null {
   if (folderName && folderName !== "None") return folderName;
-  // Editor assets usually carry their own package path in the name map.
-  const candidate = names.find((n) => /^\/(Game|Engine)\//.test(n) && !n.includes("."));
-  return candidate ?? null;
+  // Editor assets carry their own package path in the name map, next to the
+  // paths of every package they reference. Pick the one that matches the file
+  // name or a top-level object of this package.
+  const candidates = names.filter((n) => /^\/(Game|Engine)\//.test(n) && !n.includes("."));
+  const wanted = new Set<string>();
+  if (shortName) wanted.add(shortName);
+  for (const e of exports) if (e.outerIndex === 0 && !isHousekeeping(e)) wanted.add(e.objectName);
+  return candidates.find((n) => wanted.has(baseName(n))) ?? (shortName ? null : (candidates[0] ?? null));
 }
 
 const BLUEPRINT_CLASSES = new Set([
@@ -405,12 +522,20 @@ function summarizeBlueprint(exports: UAssetExport[]): BlueprintSummary | null {
   return { parentClass, functions, graphs, nodeCounts, graphNodeCounts, components: [...new Set(components)].sort() };
 }
 
-function detectAssetClass(exports: UAssetExport[], blueprint: BlueprintSummary | null): string {
+function detectAssetClass(exports: UAssetExport[], blueprint: BlueprintSummary | null, shortName: string | null): string {
+  // A map carries a level script Blueprint, but the package is the World.
+  const world = exports.find((e) => e.outerIndex === 0 && e.className === "World");
+  if (world) return "World";
   if (blueprint) {
     const bp = exports.find((e) => BLUEPRINT_CLASSES.has(e.className));
     return bp?.className ?? "Blueprint";
   }
-  const asset = exports.find((e) => e.isAsset) ?? exports.find((e) => e.outerIndex === 0);
+  const topLevel = exports.filter((e) => e.outerIndex === 0 && !isHousekeeping(e));
+  const asset =
+    exports.find((e) => e.isAsset && !isHousekeeping(e)) ??
+    (shortName ? topLevel.find((e) => e.objectName === shortName) : undefined) ??
+    // Older packages lack the "is asset" flag: the biggest top-level object is the asset.
+    [...topLevel].sort((a, b) => b.serialSize - a.serialSize)[0];
   if (asset) return asset.className;
   return "Unknown";
 }

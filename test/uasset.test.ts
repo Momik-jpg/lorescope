@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { diffUAsset, isUAsset, parseUAsset } from "../server/src/assets/uasset.js";
-import { makeBlueprint, makeUAsset } from "../server/src/demo/synth.js";
+import { diffUAsset, extractThumbnail, isUAsset, parseUAsset } from "../server/src/assets/uasset.js";
+import { decodePng } from "../server/src/assets/png.js";
+import { makeBlueprint, makePng, makeUAsset } from "../server/src/demo/synth.js";
 
 const hero = (dash: boolean) =>
   makeBlueprint({
@@ -13,6 +14,63 @@ const hero = (dash: boolean) =>
   });
 
 describe("parseUAsset", () => {
+  it("finds the main object in older packages without asset flags", () => {
+    const buf = makeUAsset({
+      packageName: "/Game/Weapons/T_Gun_N",
+      engine: [4, 22, 0],
+      leadingNames: ["/Game/Weapons/M_Gun"],
+      imports: [
+        { classPackage: "/Script/CoreUObject", className: "Class", objectName: "MetaData" },
+        { classPackage: "/Script/CoreUObject", className: "Class", objectName: "Texture2D" },
+      ],
+      exports: [
+        { objectName: "PackageMetaData", className: "MetaData" },
+        { objectName: "T_Gun_N", className: "Texture2D" },
+      ],
+    });
+    const info = parseUAsset(buf, { fileName: "Content/Weapons/T_Gun_N.uasset" });
+    expect(info.assetClass).toBe("Texture2D");
+    expect(info.packageName).toBe("/Game/Weapons/T_Gun_N");
+    // Without the file name the top-level object still decides.
+    expect(parseUAsset(buf).assetClass).toBe("Texture2D");
+    expect(parseUAsset(buf).packageName).toBe("/Game/Weapons/T_Gun_N");
+  });
+
+  it("extracts the editor thumbnail with corrected colors", () => {
+    // The editor stores BGRA bytes in a PNG that claims RGBA: pure blue is written as (255, 0, 0).
+    const stored = makePng(4, 4, () => [255, 0, 0, 255]);
+    const buf = makeUAsset({
+      packageName: "/Game/Props/SM_Crate",
+      engine: [5, 3, 0],
+      imports: [{ classPackage: "/Script/Engine", className: "Class", objectName: "StaticMesh" }],
+      exports: [{ objectName: "SM_Crate", className: "StaticMesh", isAsset: true }],
+      thumbnail: { width: 4, height: 4, png: stored },
+    });
+    const info = parseUAsset(buf);
+    expect(info.thumbnail).toMatchObject({ objectName: "SM_Crate", className: "StaticMesh", width: 4, height: 4, format: "png" });
+    const thumb = extractThumbnail(buf)!;
+    expect(thumb.mime).toBe("image/png");
+    const img = decodePng(thumb.data);
+    expect([...img.data.subarray(0, 4)]).toEqual([0, 0, 255, 255]);
+    expect(extractThumbnail(hero(false))).toBeNull();
+  });
+
+  it("reports maps as World", () => {
+    const buf = makeUAsset({
+      packageName: "/Game/Maps/Arena",
+      engine: [5, 3, 0],
+      imports: [
+        { classPackage: "/Script/Engine", className: "Class", objectName: "World" },
+        { classPackage: "/Script/Engine", className: "Class", objectName: "Level" },
+      ],
+      exports: [
+        { objectName: "Arena", className: "World", isAsset: true },
+        { objectName: "PersistentLevel", className: "Level", outer: 1 },
+      ],
+    });
+    expect(parseUAsset(buf, { fileName: "Arena.umap" }).assetClass).toBe("World");
+  });
+
   it("rejects non-packages", () => {
     expect(isUAsset(Buffer.from("hello"))).toBe(false);
     expect(() => parseUAsset(Buffer.from("not a package at all"))).toThrow(/magic/);

@@ -56,6 +56,7 @@ export interface UAssetSummary {
   exportCount: number;
   importCount: number;
   warnings: string[];
+  thumbnail: { objectName: string; className: string; width: number; height: number; format: "png" | "jpeg" } | null;
   blueprint: {
     parentClass: string | null;
     functions: string[];
@@ -120,6 +121,7 @@ export const api = {
   tree: (repo: string, rev: string, path: string) => request<TreeEntry[]>(`${r(repo)}/tree?${q({ rev, path })}`),
   fileHistory: (repo: string, path: string, branch?: string) => request<Revision[]>(`${r(repo)}/file-history?${q({ path, branch })}`),
   rawUrl: (repo: string, rev: string, path: string) => `${r(repo)}/raw?${q({ rev, path })}`,
+  thumbnailUrl: (repo: string, rev: string, path: string) => `${r(repo)}/thumbnail?${q({ rev, path })}`,
   uasset: (repo: string, rev: string, path: string) => request<UAssetFull>(`${r(repo)}/uasset?${q({ rev, path })}`),
   uassetDiff: (repo: string, from: string, to: string, path: string, oldPath?: string) =>
     request<UAssetDiffResponse>(`${r(repo)}/uasset-diff?${q({ from, to, path, oldPath })}`),

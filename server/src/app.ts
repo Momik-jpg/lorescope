@@ -5,7 +5,7 @@ import { structuredPatch } from "diff";
 import type { LoreBackend } from "./backend/backend.js";
 import { NotFoundError } from "./backend/backend.js";
 import { ReviewStore } from "./reviews.js";
-import { diffUAsset, isUAsset, parseUAsset, type UAssetInfo } from "./assets/uasset.js";
+import { diffUAsset, extractThumbnail, isUAsset, parseUAsset, type UAssetInfo } from "./assets/uasset.js";
 import { extensionOf, MIME, previewKind } from "../../shared/preview.js";
 import type { ReviewStatus } from "../../shared/types.js";
 
@@ -120,7 +120,7 @@ export function buildApp(opts: AppOptions): FastifyInstance {
       e.statusCode = 422;
       throw e;
     }
-    return parseUAsset(data);
+    return parseUAsset(data, { fileName: path });
   };
 
   app.get<{ Params: RepoParams; Querystring: Q }>("/api/repos/:repo/uasset", async (req) => {
@@ -128,6 +128,19 @@ export function buildApp(opts: AppOptions): FastifyInstance {
     const info = await uassetAt(req.params.repo, str(req.query, "rev"), path);
     if (!info) throw new NotFoundError(`no file ${path}`);
     return { ...info, names: info.names.slice(0, 2000), nameCount: info.names.length };
+  });
+
+  app.get<{ Params: RepoParams; Querystring: Q }>("/api/repos/:repo/thumbnail", async (req, reply) => {
+    const path = str(req.query, "path");
+    const data = await backend.readFile(req.params.repo, str(req.query, "rev"), path);
+    if (!data || !isUAsset(data)) throw new NotFoundError(`no Unreal package at ${path}`);
+    const thumb = extractThumbnail(data, { fileName: path });
+    if (!thumb) throw new NotFoundError(`${path} has no editor thumbnail`);
+    return reply
+      .header("content-type", thumb.mime)
+      .header("x-content-type-options", "nosniff")
+      .header("cache-control", "private, max-age=3600")
+      .send(thumb.data);
   });
 
   app.get<{ Params: RepoParams; Querystring: Q }>("/api/repos/:repo/uasset-diff", async (req) => {
@@ -264,6 +277,7 @@ function summarize(info: UAssetInfo) {
     packageName: info.packageName,
     engineVersion: info.engineVersion,
     blueprint: info.blueprint,
+    thumbnail: info.thumbnail,
     exportCount: info.exports.length,
     importCount: info.imports.length,
     warnings: info.warnings,
@@ -285,6 +299,7 @@ function parseUAssetEmpty(): UAssetInfo {
     imports: [],
     exports: [],
     blueprint: null,
+    thumbnail: null,
     warnings: [],
   };
 }

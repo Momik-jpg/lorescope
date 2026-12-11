@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { api, type UAssetDiffResponse, type UAssetFull, type UAssetSummary } from "../api";
 import { useAsync } from "../lib/router";
 
@@ -50,7 +50,15 @@ export function UAssetView({ repo, rev, path }: { repo: string; rev: string; pat
   const max = Math.max(1, ...nodes.map(([, n]) => n));
   return (
     <div>
-      <Summary s={data} />
+      <div className="asset-head">
+        {data.thumbnail && (
+          <figure className="thumb">
+            <img src={api.thumbnailUrl(repo, rev, path)} alt={`Editor thumbnail of ${data.thumbnail.objectName}`} width={192} height={192} />
+            <figcaption>Editor thumbnail</figcaption>
+          </figure>
+        )}
+        <Summary s={data} />
+      </div>
       {nodes.length > 0 && (
         <>
           <h3>Blueprint nodes</h3>
@@ -81,7 +89,7 @@ export function UAssetView({ repo, rev, path }: { repo: string; rev: string; pat
 function Bar({ label, value, max, before }: { label: string; value: number; max: number; before?: number }) {
   return (
     <>
-      <span className="mono">{label}</span>
+      <span className="mono bar-label" title={label}>{label}</span>
       <div className="bar">
         {before !== undefined && <i style={{ width: `${(before / max) * 100}%`, height: "50%" }} />}
         <i className={before !== undefined ? "after" : ""} style={{ width: `${(value / max) * 100}%` }} />
@@ -104,7 +112,17 @@ function AddRemove({ title, d }: { title: string; d: { added: string[]; removed:
   );
 }
 
-export function UAssetDiffView({ repo, from, to, path, oldPath }: { repo: string; from: string; to: string; path: string; oldPath?: string }) {
+export function UAssetDiffView({
+  repo, from, to, path, oldPath, thumbs,
+}: {
+  repo: string;
+  from: string;
+  to: string;
+  path: string;
+  oldPath?: string;
+  /** Renders a before/after comparison of the two editor thumbnails. */
+  thumbs?: (before: string, after: string) => ReactNode;
+}) {
   const { data, error } = useAsync<UAssetDiffResponse>(() => api.uassetDiff(repo, from, to, path, oldPath), [repo, from, to, path, oldPath]);
   if (error) return <div className="error">{error}</div>;
   if (!data) return <div className="empty">Comparing package headers…</div>;
@@ -114,8 +132,14 @@ export function UAssetDiffView({ repo, from, to, path, oldPath }: { repo: string
     !diff.assetClassChanged && !diff.engineVersionChanged && !diff.exports.added.length && !diff.exports.removed.length &&
     !diff.imports.added.length && !diff.imports.removed.length;
   const graphMax = Math.max(1, ...(bp?.graphNodeCounts ?? []).flatMap((g) => [g.from, g.to]));
+  const bothThumbs = before?.thumbnail && after?.thumbnail;
   return (
     <div>
+      {bothThumbs && thumbs && (
+        <div style={{ marginBottom: 16, maxWidth: 760 }}>
+          {thumbs(api.thumbnailUrl(repo, from, oldPath ?? path), api.thumbnailUrl(repo, to, path))}
+        </div>
+      )}
       {after && <Summary s={after} />}
       {!after && before && <Summary s={before} />}
       {before && after && diff.engineVersionChanged && (

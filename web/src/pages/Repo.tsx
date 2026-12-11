@@ -128,9 +128,14 @@ export function RepoPage({ name, rest }: { name: string; rest: string[] }) {
 
 function Files({ repo, rev, path }: { repo: RepoDetail; rev: string; path: string }) {
   const parentPath = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
-  const listing = useAsync(() => api.tree(repo.name, rev, path), [repo.name, rev, path]);
-  // A path that is not a directory is a file: list its parent for context.
-  const isFile = Boolean(path) && listing.error !== null;
+  // Paths with an extension are files; skip the directory lookup for them.
+  const looksLikeFile = /\.[A-Za-z0-9]{1,10}$/.test(path.split("/").pop() ?? "");
+  const listing = useAsync(
+    () => (looksLikeFile ? Promise.resolve(null) : api.tree(repo.name, rev, path)),
+    [repo.name, rev, path, looksLikeFile],
+  );
+  // Anything else that is not a directory is a file too (e.g. "Makefile").
+  const isFile = looksLikeFile || (Boolean(path) && listing.error !== null);
   const branch = rev.includes("@") ? rev.replace(/@.*$/, "") : null;
   const crumbs = path ? path.split("/") : [];
 
@@ -255,43 +260,84 @@ function History({ repo, branch }: { repo: RepoDetail; branch: string }) {
   );
 }
 
+type ReviewComment = import("../../../shared/types").ReviewComment;
+
 export function ChangeList({
   repo, from, to, changes, commentsFor, onComment,
 }: {
   repo: string; from: string; to: string; changes: FileChange[];
-  commentsFor?: (path: string) => import("../../../shared/types").ReviewComment[];
+  commentsFor?: (path: string) => ReviewComment[];
   onComment?: (path: string, anchor: string, body: string) => Promise<void>;
 }) {
   const [allOpen, setAllOpen] = useState(changes.length <= 8);
+  const [filter, setFilter] = useState("");
+  const [kind, setKind] = useState<FileChange["kind"] | "all">("all");
+  const counts = changes.reduce<Record<string, number>>((acc, c) => ((acc[c.kind] = (acc[c.kind] ?? 0) + 1), acc), {});
+  const needle = filter.trim().toLowerCase();
+  const shown = changes.filter(
+    (c) => (kind === "all" || c.kind === kind) && (!needle || c.path.toLowerCase().includes(needle) || (c.oldPath ?? "").toLowerCase().includes(needle)),
+  );
+  // Opening hundreds of previews at once would read hundreds of files from Lore.
+  const canExpandAll = shown.length <= 40;
   return (
     <>
-      <div className="row" style={{ marginBottom: 8 }}>
+      <div className="row change-toolbar" style={{ marginBottom: 8 }}>
         <b>{changes.length} file{changes.length === 1 ? "" : "s"} changed</b>
+        {(["added", "modified", "deleted", "moved"] as const).filter((k) => counts[k]).map((k) => (
+          <button key={k} className={`chip-button ${kind === k ? "active" : ""}`} onClick={() => setKind(kind === k ? "all" : k)}>
+            <span className={`badge ${k}`}>{counts[k]} {k}</span>
+          </button>
+        ))}
         <span className="spacer" />
-        <button onClick={() => setAllOpen(!allOpen)}>{allOpen ? "Collapse all" : "Expand all"}</button>
+        {changes.length > 8 && (
+          <input className="filter" placeholder="Filter files…" value={filter} onChange={(e) => setFilter(e.target.value)} />
+        )}
+        <button disabled={!allOpen && !canExpandAll} title={canExpandAll ? "" : "Filter the list to 40 files or fewer to expand them all"} onClick={() => setAllOpen(!allOpen)}>
+          {allOpen ? "Collapse all" : "Expand all"}
+        </button>
       </div>
-      {changes.map((c) => (
-        <details key={`${c.path}-${allOpen}`} className="card file-change" open={allOpen}>
-          <summary className="card-head">
-            <span className="icon">{changeIcon(c.path)}</span>
-            <span className="grow mono">{c.oldPath ? `${c.oldPath} → ${c.path}` : c.path}</span>
-            {commentsFor && commentsFor(c.path).length > 0 && <span className="badge">💬 {commentsFor(c.path).length}</span>}
-            <span className={`badge ${c.kind}`}>{c.kind}</span>
-          </summary>
-          <div className="card-body">
-            <ChangeViewer
-              repo={repo}
-              from={from}
-              to={to}
-              change={c}
-              comments={commentsFor?.(c.path)}
-              onComment={onComment ? (anchor, body) => onComment(c.path, anchor, body) : undefined}
-            />
-            {commentsFor && previewKind(c.path) !== "text" && <FileComments comments={commentsFor(c.path)} onComment={onComment ? (body) => onComment(c.path, "", body) : undefined} />}
-          </div>
-        </details>
+      {shown.map((c) => (
+        <ChangeItem
+          key={`${c.path}-${allOpen}`}
+          repo={repo}
+          from={from}
+          to={to}
+          change={c}
+          initiallyOpen={allOpen && canExpandAll}
+          comments={commentsFor?.(c.path)}
+          onComment={onComment ? (anchor, body) => onComment(c.path, anchor, body) : undefined}
+        />
       ))}
+      {shown.length === 0 && <div className="empty">No files match.</div>}
     </>
+  );
+}
+
+function ChangeItem({
+  repo, from, to, change: c, initiallyOpen, comments, onComment,
+}: {
+  repo: string; from: string; to: string; change: FileChange; initiallyOpen: boolean;
+  comments?: ReviewComment[];
+  onComment?: (anchor: string, body: string) => Promise<void>;
+}) {
+  const [open, setOpen] = useState(initiallyOpen);
+  return (
+    <details className="card file-change" open={open} onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
+      <summary className="card-head">
+        <span className="icon">{changeIcon(c.path)}</span>
+        <span className="grow mono">{c.oldPath ? `${c.oldPath} → ${c.path}` : c.path}</span>
+        {comments && comments.length > 0 && <span className="badge">💬 {comments.length}</span>}
+        <span className={`badge ${c.kind}`}>{c.kind}</span>
+      </summary>
+      {open && (
+        <div className="card-body">
+          <ChangeViewer repo={repo} from={from} to={to} change={c} comments={comments} onComment={onComment} />
+          {comments && previewKind(c.path) !== "text" && (
+            <FileComments comments={comments} onComment={onComment ? (body) => onComment("", body) : undefined} />
+          )}
+        </div>
+      )}
+    </details>
   );
 }
 

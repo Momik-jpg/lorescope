@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api, currentUser, type RepoDetail } from "../api";
 import { go, href, shortRev, timeAgo, useAsync } from "../lib/router";
+import { renderMarkdown } from "../lib/markdown";
 import { ChangeList } from "./Repo";
 
 const STATUS_LABEL: Record<string, string> = {
@@ -131,7 +132,7 @@ function ReviewPage({ repo, id, onChange }: { repo: RepoDetail; id: number; onCh
             <b>{review.author}</b> wants to merge <code>{review.sourceBranch}</code> into <code>{review.targetBranch}</code> · opened {timeAgo(review.createdAt)}
             {comparison && <> · base <code>{shortRev(comparison.base)}</code> → head <code>{shortRev(comparison.head)}</code></>}
           </div>
-          {review.description && <p style={{ whiteSpace: "pre-wrap" }}>{review.description}</p>}
+          {review.description && <div className="markdown" dangerouslySetInnerHTML={{ __html: renderMarkdown(review.description) }} />}
           <div className="row">
             {verdicts.map((v) => (
               <span key={v.author} className={`badge ${v.verdict === "approve" ? "approved" : "changes_requested"}`}>

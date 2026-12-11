@@ -126,6 +126,10 @@ export interface SynthPackage {
   engine: [number, number, number];
   imports: Array<{ classPackage: string; className: string; objectName: string }>;
   exports: SynthExport[];
+  /** Editor thumbnail as the engine stores it: a PNG with red and blue swapped. */
+  thumbnail?: { width: number; height: number; png: Buffer };
+  /** Names written before the package's own path (other packages it references). */
+  leadingNames?: string[];
 }
 
 class Writer {
@@ -155,6 +159,9 @@ class Writer {
     b.writeBigInt64LE(BigInt(v));
     this.push(b);
   }
+  raw(b: Buffer) {
+    this.push(b);
+  }
   zeros(n: number) {
     this.push(Buffer.alloc(n));
   }
@@ -180,6 +187,7 @@ export function makeUAsset(pkg: SynthPackage): Buffer {
     return names.get(s)!;
   };
   nameOf("None");
+  for (const n of pkg.leadingNames ?? []) nameOf(n);
   nameOf(pkg.packageName);
   for (const i of pkg.imports) {
     nameOf(i.classPackage);
@@ -196,7 +204,7 @@ export function makeUAsset(pkg: SynthPackage): Buffer {
     throw new Error(`unknown object ${objectName}`);
   };
 
-  const build = (offsets: { name: number; imp: number; exp: number }) => {
+  const build = (offsets: { name: number; imp: number; exp: number; thumb: number }) => {
     const w = new Writer();
     w.u32(0x9e2a83c1);
     w.i32(-8);
@@ -220,7 +228,7 @@ export function makeUAsset(pkg: SynthPackage): Buffer {
     w.i32(0); // depends
     w.zeros(8); // soft package refs
     w.i32(0); // searchable names
-    w.i32(0); // thumbnail table
+    w.i32(offsets.thumb); // thumbnail table
     w.zeros(16); // package guid
     w.zeros(16); // persistent guid
     w.i32(0); // generations
@@ -264,12 +272,26 @@ export function makeUAsset(pkg: SynthPackage): Buffer {
       w.zeros(20); // preload deps
       w.i64(0); w.i64(0); // script serialization
     }
-    return { bytes: w.bytes(), nameStart, impStart, expStart };
+    let thumbStart = 0;
+    if (pkg.thumbnail) {
+      const main = pkg.exports.find((e) => e.isAsset) ?? pkg.exports[0]!;
+      const dataStart = w.size;
+      w.i32(pkg.thumbnail.width);
+      w.i32(pkg.thumbnail.height);
+      w.i32(pkg.thumbnail.png.length);
+      w.raw(pkg.thumbnail.png);
+      thumbStart = w.size;
+      w.i32(1);
+      w.fstring(main.className);
+      w.fstring(main.objectName);
+      w.i32(dataStart);
+    }
+    return { bytes: w.bytes(), nameStart, impStart, expStart, thumbStart };
   };
 
   // Two passes: the first finds the table offsets, the second writes them.
-  const first = build({ name: 0, imp: 0, exp: 0 });
-  return build({ name: first.nameStart, imp: first.impStart, exp: first.expStart }).bytes;
+  const first = build({ name: 0, imp: 0, exp: 0, thumb: 0 });
+  return build({ name: first.nameStart, imp: first.impStart, exp: first.expStart, thumb: first.thumbStart }).bytes;
 }
 
 /** Build a Blueprint package with the given graphs, functions and components. */
