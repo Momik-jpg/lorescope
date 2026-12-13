@@ -1,5 +1,5 @@
 import { ReviewsRouter } from "./Reviews";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FileFinder } from "../components/FileFinder";
 import { api, currentUser, type RepoDetail } from "../api";
 import { go, href, shortRev, timeAgo, useAsync, formatBytes } from "../lib/router";
@@ -7,6 +7,7 @@ import { ChangeViewer, changeIcon, FilePreview } from "../components/Preview";
 import type { FileChange } from "../../../shared/types";
 import { previewKind } from "../../../shared/preview";
 import { renderMarkdown } from "../lib/markdown";
+import { CommentBox, CommentCard } from "../components/Comment";
 
 export function Home() {
   const { data, error } = useAsync(() => api.repos(), []);
@@ -371,23 +372,85 @@ function History({ repo, branch }: { repo: RepoDetail; branch: string }) {
 
 type ReviewComment = import("../../../shared/types").ReviewComment;
 
+/** Files a reviewer has marked as viewed, per review and branch head, kept in this browser. */
+function useViewed(key: string | undefined) {
+  const storageKey = key ? `lorescope.viewed.${key}` : null;
+  const [viewed, setViewed] = useState<Set<string>>(() => {
+    if (!storageKey) return new Set();
+    try {
+      return new Set(JSON.parse(localStorage.getItem(storageKey) ?? "[]") as string[]);
+    } catch {
+      return new Set();
+    }
+  });
+  const toggle = (path: string) => {
+    setViewed((old) => {
+      const next = new Set(old);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      if (storageKey) localStorage.setItem(storageKey, JSON.stringify([...next]));
+      return next;
+    });
+  };
+  return { viewed, toggle, enabled: Boolean(storageKey) };
+}
+
+const typingIn = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+
 export function ChangeList({
-  repo, from, to, changes, commentsFor, onComment,
+  repo, from, to, changes, commentsFor, onComment, viewedKey,
 }: {
   repo: string; from: string; to: string; changes: FileChange[];
   commentsFor?: (path: string) => ReviewComment[];
   onComment?: (path: string, anchor: string, body: string) => Promise<void>;
+  /** Turns on "Viewed" checkboxes, remembered under this key. */
+  viewedKey?: string;
 }) {
   const [allOpen, setAllOpen] = useState(changes.length <= 8);
   const [filter, setFilter] = useState("");
   const [kind, setKind] = useState<FileChange["kind"] | "all">("all");
+  const [hideViewed, setHideViewed] = useState(false);
+  const [focus, setFocus] = useState(-1);
+  const { viewed, toggle, enabled: viewedEnabled } = useViewed(viewedKey);
   const counts = changes.reduce<Record<string, number>>((acc, c) => ((acc[c.kind] = (acc[c.kind] ?? 0) + 1), acc), {});
   const needle = filter.trim().toLowerCase();
   const shown = changes.filter(
-    (c) => (kind === "all" || c.kind === kind) && (!needle || c.path.toLowerCase().includes(needle) || (c.oldPath ?? "").toLowerCase().includes(needle)),
+    (c) =>
+      (kind === "all" || c.kind === kind) &&
+      (!hideViewed || !viewed.has(c.path)) &&
+      (!needle || c.path.toLowerCase().includes(needle) || (c.oldPath ?? "").toLowerCase().includes(needle)),
   );
+  const viewedCount = changes.filter((c) => viewed.has(c.path)).length;
   // Opening hundreds of previews at once would read hundreds of files from Lore.
   const canExpandAll = shown.length <= 40;
+
+  // j / k move between files, v marks the current file as viewed.
+  const shownRef = useRef(shown);
+  shownRef.current = shown;
+  const focusRef = useRef(focus);
+  focusRef.current = focus;
+  const toggleRef = useRef(toggle);
+  toggleRef.current = toggle;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || typingIn(e.target)) return;
+      const list = shownRef.current;
+      if (!list.length) return;
+      if (e.key === "j" || e.key === "k") {
+        const next = Math.max(0, Math.min(list.length - 1, focusRef.current + (e.key === "j" ? 1 : -1)));
+        focusRef.current = next;
+        setFocus(next);
+        document.getElementById(fileAnchor(list[next]!.path))?.scrollIntoView({ block: "start", behavior: "smooth" });
+      } else if (e.key === "v" && viewedEnabled) {
+        const current = list[focusRef.current];
+        if (current) toggleRef.current(current.path);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewedEnabled]);
+
   return (
     <>
       <div className="row change-toolbar" style={{ marginBottom: 8 }}>
@@ -398,6 +461,16 @@ export function ChangeList({
           </button>
         ))}
         <span className="spacer" />
+        {viewedEnabled && (
+          <span className="viewed-progress" title="Files you marked as viewed, in this browser">
+            <progress max={changes.length} value={viewedCount} /> {viewedCount} / {changes.length} viewed
+            {viewedCount > 0 && (
+              <label className="muted inline-check">
+                <input type="checkbox" checked={hideViewed} onChange={(e) => setHideViewed(e.target.checked)} /> hide viewed
+              </label>
+            )}
+          </span>
+        )}
         {changes.length > 8 && (
           <input className="filter" placeholder="Filter files…" value={filter} onChange={(e) => setFilter(e.target.value)} />
         )}
@@ -405,38 +478,74 @@ export function ChangeList({
           {allOpen ? "Collapse all" : "Expand all"}
         </button>
       </div>
-      {shown.map((c) => (
+      {shown.map((c, i) => (
         <ChangeItem
           key={`${c.path}-${allOpen}`}
           repo={repo}
           from={from}
           to={to}
           change={c}
-          initiallyOpen={allOpen && canExpandAll}
+          focused={i === focus}
+          initiallyOpen={allOpen && canExpandAll && !viewed.has(c.path)}
           comments={commentsFor?.(c.path)}
           onComment={onComment ? (anchor, body) => onComment(c.path, anchor, body) : undefined}
+          viewed={viewedEnabled ? viewed.has(c.path) : undefined}
+          onToggleViewed={viewedEnabled ? () => toggle(c.path) : undefined}
         />
       ))}
-      {shown.length === 0 && <div className="empty">No files match.</div>}
+      {shown.length === 0 && <div className="empty">{hideViewed && viewedCount === changes.length ? "All files viewed. 🎉" : "No files match."}</div>}
     </>
   );
 }
 
+const fileAnchor = (path: string) => `file-${path.replace(/[^\w.-]/g, "_")}`;
+
 function ChangeItem({
-  repo, from, to, change: c, initiallyOpen, comments, onComment,
+  repo, from, to, change: c, initiallyOpen, comments, onComment, viewed, onToggleViewed, focused,
 }: {
   repo: string; from: string; to: string; change: FileChange; initiallyOpen: boolean;
   comments?: ReviewComment[];
   onComment?: (anchor: string, body: string) => Promise<void>;
+  viewed?: boolean;
+  onToggleViewed?: () => void;
+  focused?: boolean;
 }) {
   const [open, setOpen] = useState(initiallyOpen);
+  // Marking a file as viewed (checkbox or v) folds it away, like on GitHub.
+  const wasViewed = useRef(viewed);
+  useEffect(() => {
+    if (viewed && !wasViewed.current) setOpen(false);
+    wasViewed.current = viewed;
+  }, [viewed]);
+  const unresolved = comments?.filter((x) => !x.resolved).length ?? 0;
   return (
-    <details className="card file-change" open={open} onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
+    <details
+      id={fileAnchor(c.path)}
+      className={`card file-change ${viewed ? "viewed" : ""} ${focused ? "focused" : ""}`}
+      open={open}
+      onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}
+    >
       <summary className="card-head">
         <span className="icon">{changeIcon(c.path)}</span>
         <span className="grow mono">{c.oldPath ? `${c.oldPath} → ${c.path}` : c.path}</span>
-        {comments && comments.length > 0 && <span className="badge">💬 {comments.length}</span>}
+        {comments && comments.length > 0 && (
+          <span className="badge" title={`${unresolved} unresolved of ${comments.length}`}>💬 {unresolved}{unresolved !== comments.length ? ` / ${comments.length}` : ""}</span>
+        )}
         <span className={`badge ${c.kind}`}>{c.kind}</span>
+        {onToggleViewed && (
+          <label
+            className="viewed-check"
+            title="Mark as viewed (v)"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <input
+              type="checkbox"
+              checked={Boolean(viewed)}
+              onChange={onToggleViewed}
+            />
+            Viewed
+          </label>
+        )}
       </summary>
       {open && (
         <div className="card-body">
@@ -450,26 +559,14 @@ function ChangeItem({
   );
 }
 
-function FileComments({ comments, onComment }: { comments: import("../../../shared/types").ReviewComment[]; onComment?: (body: string) => Promise<void> }) {
-  const [draft, setDraft] = useState("");
+function FileComments({ comments, onComment }: { comments: ReviewComment[]; onComment?: (body: string) => Promise<void> }) {
   let pin = 0;
   return (
     <div style={{ marginTop: 12 }}>
       {comments.map((c) => (
-        <div className="comment" key={c.id}>
-          <div className="meta">
-            {c.anchor?.includes(",") && <span className="badge" style={{ marginRight: 6 }}>📍 {++pin}</span>}
-            <b>{c.author}</b> · {timeAgo(c.createdAt)}
-          </div>
-          <p>{c.body}</p>
-        </div>
+        <CommentCard key={c.id} c={c} label={c.anchor?.includes(",") ? <span className="badge" style={{ marginRight: 6 }}>📍 {++pin}</span> : undefined} />
       ))}
-      {onComment && (
-        <div className="row" style={{ marginTop: 8 }}>
-          <input type="text" style={{ flex: 1, width: "auto" }} placeholder="Comment on this file" value={draft} onChange={(e) => setDraft(e.target.value)} />
-          <button disabled={!draft.trim()} onClick={async () => { await onComment(draft); setDraft(""); }}>Comment</button>
-        </div>
-      )}
+      {onComment && <CommentBox compact placeholder="Comment on this file" onSubmit={onComment} />}
     </div>
   );
 }

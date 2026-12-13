@@ -1,9 +1,17 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { api } from "../api";
 import { previewKind } from "../../../shared/preview";
 import type { FileChange, ReviewComment } from "../../../shared/types";
 import { ImageCompare, type Pin } from "./ImageCompare";
-import { ModelCompare } from "./ModelViewer";
+// three.js is most of the bundle; load it only when a 3D model is opened.
+const LazyModelCompare = lazy(() => import("./ModelViewer").then((m) => ({ default: m.ModelCompare })));
+function ModelCompare(props: { before: string | null; after: string | null; path: string }) {
+  return (
+    <Suspense fallback={<div className="empty">Loading 3D viewer…</div>}>
+      <LazyModelCompare {...props} />
+    </Suspense>
+  );
+}
 import { TextDiff, TextView } from "./TextView";
 import { UAssetDiffView, UAssetView } from "./UAssetView";
 

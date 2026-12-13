@@ -38,6 +38,8 @@ Lorescope sits next to your Lore server and gives the team one place to look at 
 - **Texture review.** Compare images side by side, with a swipe slider, as onion skin or as a pixel difference. Pin comments to a spot on the image.
 - **Mesh review.** Two synced 3D viewports for glTF, GLB, FBX, OBJ and STL, with vertex, triangle and bounds deltas.
 - **Code review.** Syntax-highlighted diffs with line comments.
+- **Review conversation like you know it.** Markdown comments that can be edited, deleted and resolved, a timeline of approvals and status changes, **Viewed** checkboxes per file, and a clear note when an approval was given for an older revision of the branch.
+- **Notifications.** Review events go to Slack, Discord or any webhook.
 - **Fast to get around.** Press <kbd>t</kbd> to jump to any file by typing part of its name, switch folders to a thumbnail view like the Content Browser, and use the light or dark theme.
 - **Reviews for branches.** Open a review from one branch into another, discuss it, approve or request changes.
 - **Self-hosted, small.** One Node process plus the `lore` CLI. Review data lives in a single SQLite file.
@@ -53,6 +55,10 @@ Lorescope sits next to your Lore server and gives the team one place to look at 
 | Go to file (<kbd>t</kbd>) | Light theme with the editor thumbnail | Review overview |
 | --- | --- | --- |
 | <img src="docs/screenshots/go-to-file.png" alt="Go to file dialog" /> | <img src="docs/screenshots/light-theme.png" alt="Light theme" /> | <img src="docs/screenshots/review.png" alt="Review page" /> |
+
+| Review timeline with Markdown comments | Viewed files and keyboard navigation |
+| --- | --- |
+| <img src="docs/screenshots/review-conversation.png" alt="Review conversation with timeline events and an edited Markdown comment" /> | <img src="docs/screenshots/viewed-files.png" alt="Review files with Viewed checkboxes and progress bar" /> |
 
 ## Try it in one minute
 
@@ -98,6 +104,10 @@ Open **http://127.0.0.1:3000** and:
 | Ask for a review of my branch | **Reviews** → **New review** → pick your branch and the branch it should go into |
 | Comment on a line of code | In a review, click the line number in the diff |
 | Comment on a spot in a texture | In a review, click on the new image, type, **Pin comment** |
+| Edit, delete or resolve a comment | The links on the comment. Only the author can edit or delete; anyone can resolve a file comment |
+| Keep track of what I already checked | Tick **Viewed** on a file (or press <kbd>v</kbd>). Lorescope folds it away and counts your progress |
+| Move through a long review by keyboard | <kbd>j</kbd> and <kbd>k</kbd> jump between files. Press <kbd>?</kbd> for all shortcuts |
+| Tell the team in chat | Set up [notifications](#notifications) |
 | Approve | **Approve** at the top of the review. One **Request changes** from anyone marks it as needing work |
 | Merge | Run the commands under **Merge from the command line**, then **Mark as merged** |
 
@@ -138,12 +148,42 @@ Every setting can come from `lorescope.json` or from the environment.
 | `loreBin` | `LORE_BIN` | `lore` | Path to the Lore CLI |
 | `authHeader` | `LORESCOPE_AUTH_HEADER` | none | Header with the user name, set by your auth proxy |
 | `demo` | `LORESCOPE_DEMO` | on when no repos are set | Serve the built-in sample project |
+| `webhooks` | `LORESCOPE_WEBHOOKS` | none | URLs that get review events, see [Notifications](#notifications) |
+| `publicUrl` | `LORESCOPE_PUBLIC_URL` | none | Address people open Lorescope at, for links in notifications |
+
+Lorescope checks the settings at start and says what is wrong, for example a repository name with spaces or a URL that is not a `lore://` address. `GET /healthz` answers `{"ok":true}` for load balancers and container health checks; the Docker image uses it.
 
 For a Lore server that needs authentication, sign the CLI in once on that machine (`lore login`) or pass `LORE_ACCESS_TOKEN` to the process, as the Lore docs describe.
 
 ### Sign-in
 
 Lorescope has no accounts of its own. Without `authHeader`, people type their name in the top bar, which is fine on a trusted LAN or behind a VPN. For anything else, put Lorescope behind an authenticating reverse proxy (oauth2-proxy, Authelia, Cloudflare Access, Tailscale...) and set `authHeader` to the header it passes, such as `remote-user`. Lorescope then takes the name only from that header.
+
+### Notifications
+
+Lorescope can post review events to Slack, Discord, Mattermost, Teams workflows or your own service. Each event is a JSON `POST` with a ready-made one-line `text` (Slack, Mattermost) and `content` (Discord), plus the details:
+
+```json
+{
+  "publicUrl": "https://lorescope.example.com",
+  "webhooks": [
+    "https://hooks.slack.com/services/T000/B000/XXXX",
+    { "url": "https://ci.example.com/lorescope", "events": ["review.approved", "review.merged"] }
+  ]
+}
+```
+
+Events: `review.opened`, `review.comment`, `review.approved`, `review.changes_requested`, `review.merged`, `review.closed`, `review.reopened`. A webhook that is slow or down never slows Lorescope down; failures are logged.
+
+```json
+{
+  "event": "review.approved",
+  "actor": "maya",
+  "review": { "id": 4, "repo": "my-game", "title": "Hero dash", "sourceBranch": "hero-dash", "targetBranch": "main", "status": "approved", "author": "lena" },
+  "url": "https://lorescope.example.com/#/my-game/reviews/4",
+  "text": "maya approved review #4 \"Hero dash\" (hero-dash → main) in my-game https://lorescope.example.com/#/my-game/reviews/4"
+}
+```
 
 ## Run it end to end against a real Lore server
 
@@ -197,11 +237,13 @@ Lorescope is tested against [GASDocumentation](https://github.com/tranek/GASDocu
 ```
 browser ──► Lorescope (Fastify) ──► lore --json  ──► Lore server
                │                      (bare instance per repo)
-               └──► SQLite: reviews, comments, verdicts
+               ├──► SQLite: reviews, comments, verdicts, timeline
+               └──► webhooks (Slack, Discord, ...)
 ```
 
 - **Lore access.** Every read is a `lore --json` call in a bare instance: `branch list --remote`, `revision history`, `revision info --delta`, `repository dump`, `file write`, `branch diff`. Results for full revision signatures are cached, since Lore revisions are immutable.
 - **Reviews.** Lore stores revisions; Lorescope stores the conversation around them. A review compares the source branch head with the point where it forked from the target branch, using Lore's own branch diff.
+- **Outdated comments and approvals.** Comments and verdicts remember the branch head they were written for. When the branch moves on, Lorescope marks them as outdated instead of silently carrying them over.
 - **Merging** is still done with the Lore CLI (the review page shows the commands), and the review is then marked as merged.
 
 ## Relation to Epic's plans
@@ -214,7 +256,6 @@ Lorescope is a community project and is not affiliated with Epic Games. Epic's [
 - File locks view (who holds which asset)
 - Full-resolution texture data from inside packages
 - Material graph summary and DataTable diffs
-- Webhooks and notifications for new reviews
 - Image diff for DDS and EXR
 
 Ideas and pull requests are welcome.

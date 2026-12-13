@@ -79,13 +79,30 @@ export interface ReviewComment {
   path: string | null;
   /** Line number for text files, or a pin position "x,y" (0..1) for images. */
   anchor: string | null;
+  /** Review head (source revision) the comment was written against, when known. */
+  head: string | null;
+  resolved: boolean;
   createdAt: string;
+  editedAt: string | null;
 }
 
 export interface ReviewVerdict {
   reviewId: number;
   author: string;
   verdict: "approve" | "request_changes";
+  /** Review head the verdict was given for, when known. */
+  head: string | null;
+  createdAt: string;
+}
+
+export type ReviewEventKind = "opened" | "approved" | "changes_requested" | "merged" | "closed" | "reopened";
+
+/** Something that happened to a review, shown in its timeline. */
+export interface ReviewEvent {
+  id: number;
+  reviewId: number;
+  author: string;
+  kind: ReviewEventKind;
   createdAt: string;
 }
 

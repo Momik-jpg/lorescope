@@ -4,6 +4,7 @@ import { api, type Hunk } from "../api";
 import { useAsync } from "../lib/router";
 import { extensionOf } from "../../../shared/preview";
 import type { ReviewComment } from "../../../shared/types";
+import { CommentBox, CommentCard } from "./Comment";
 
 const LANG: Record<string, string> = {
   h: "cpp", hpp: "cpp", hh: "cpp", inl: "cpp", cc: "cpp", cxx: "cpp", usf: "cpp", ush: "cpp", hlsl: "cpp", glsl: "cpp",
@@ -72,7 +73,6 @@ export function TextDiff({
 }) {
   const { data, error } = useAsync(() => api.textDiff(repo, from, to, path, oldPath), [repo, from, to, path, oldPath]);
   const [draftLine, setDraftLine] = useState<number | null>(null);
-  const [draft, setDraft] = useState("");
   if (error) return <div className="error">{error}</div>;
   if (!data) return <div className="empty">Loading diff…</div>;
   if (data.tooLarge) return <div className="empty">File too large to diff in the browser.</div>;
@@ -85,6 +85,7 @@ export function TextDiff({
   }
 
   const rows: React.ReactNode[] = [];
+  const shownLines = new Set<number>();
   data.hunks.forEach((h: Hunk, hi) => {
     rows.push(
       <tr className="hunk" key={`h${hi}`}>
@@ -103,6 +104,7 @@ export function TextDiff({
       const newNo = t === "-" ? "" : n++;
       const lineNo = typeof newNo === "number" ? newNo : null;
       const thread = lineNo !== null ? byLine.get(lineNo) : undefined;
+      if (thread) shownLines.add(lineNo!);
       rows.push(
         <tr key={`${hi}-${li}`} className={`${cls} ${thread ? "commented" : ""}`}>
           <td className="ln">{oldNo}</td>
@@ -116,30 +118,17 @@ export function TextDiff({
         rows.push(
           <tr className="comment-row" key={`c${hi}-${li}`}>
             <td colSpan={3}>
-              {thread?.map((c) => (
-                <div className="comment" key={c.id}>
-                  <div className="meta"><b>{c.author}</b> · line {lineNo}</div>
-                  <p>{c.body}</p>
-                </div>
-              ))}
+              {thread?.map((c) => <CommentCard key={c.id} c={c} />)}
               {draftLine === lineNo && onComment && (
-                <div style={{ marginTop: 8 }}>
-                  <textarea autoFocus value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={`Comment on line ${lineNo}`} />
-                  <div className="row" style={{ marginTop: 6 }}>
-                    <button
-                      className="primary"
-                      disabled={!draft.trim()}
-                      onClick={async () => {
-                        await onComment(lineNo, draft);
-                        setDraft("");
-                        setDraftLine(null);
-                      }}
-                    >
-                      Comment
-                    </button>
-                    <button onClick={() => setDraftLine(null)}>Cancel</button>
-                  </div>
-                </div>
+                <CommentBox
+                  autoFocus
+                  placeholder={`Comment on line ${lineNo}`}
+                  onSubmit={async (body) => {
+                    await onComment(lineNo, body);
+                    setDraftLine(null);
+                  }}
+                  onCancel={() => setDraftLine(null)}
+                />
               )}
             </td>
           </tr>,
@@ -152,6 +141,20 @@ export function TextDiff({
       <table>
         <tbody>{rows.map((r, i) => <Fragment key={i}>{r}</Fragment>)}</tbody>
       </table>
+      {(() => {
+        // The branch moved on and a commented line is no longer part of the diff: keep the comment visible.
+        const lost = comments.filter((c) => {
+          const n = Number(c.anchor?.replace(/^L/, ""));
+          return Number.isFinite(n) && n > 0 && !shownLines.has(n);
+        });
+        if (!lost.length) return null;
+        return (
+          <div className="lost-comments">
+            <div className="muted">Comments on lines that are no longer in this diff:</div>
+            {lost.map((c) => <CommentCard key={c.id} c={c} label={<span className="badge" style={{ marginRight: 6 }}>{c.anchor}</span>} />)}
+          </div>
+        );
+      })()}
     </div>
   );
 }

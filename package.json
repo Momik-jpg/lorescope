@@ -1,6 +1,6 @@
 {
   "name": "lorescope",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Self-hosted web UI for Epic's Lore version control: browse, review and diff game assets (Blueprints, textures, meshes) in the browser.",
   "keywords": [
     "lore",

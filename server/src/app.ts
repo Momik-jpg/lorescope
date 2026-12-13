@@ -7,8 +7,9 @@ import { NotFoundError } from "./backend/backend.js";
 import { ReviewStore } from "./reviews.js";
 import { diffUAsset, extractThumbnail, isUAsset, parseUAsset, type UAssetInfo } from "./assets/uasset.js";
 import { extensionOf, MIME, previewKind } from "../../shared/preview.js";
-import type { ReviewStatus } from "../../shared/types.js";
+import type { Review } from "../../shared/types.js";
 import { VERSION } from "../../shared/version.js";
+import { Webhooks, type WebhookEvent } from "./webhooks.js";
 
 export interface AppOptions {
   backend: LoreBackend;
@@ -21,13 +22,29 @@ export interface AppOptions {
    */
   authHeader?: string;
   logger?: boolean;
+  /** Where review events are posted. */
+  webhooks?: Webhooks;
 }
 
 const MAX_TEXT_DIFF_BYTES = 2 * 1024 * 1024;
+const MAX_COMMENT_CHARS = 20_000;
+const FULL_SIG = /^[0-9a-f]{64}$/i;
+const HEAD = /^[\w@.-]{1,128}$/;
 
 export function buildApp(opts: AppOptions): FastifyInstance {
   const app = Fastify({ logger: opts.logger ?? false });
   const { backend, reviews } = opts;
+  const webhooks = opts.webhooks ?? new Webhooks([]);
+  const notify = (event: WebhookEvent, actor: string, review: Review | null, comment?: { body: string; path: string | null }) => {
+    if (review && webhooks.enabled) void webhooks.send(event, actor, review, comment);
+  };
+
+  app.addHook("onSend", async (_req, reply, payload) => {
+    if (!reply.hasHeader("x-content-type-options")) void reply.header("x-content-type-options", "nosniff");
+    void reply.header("x-frame-options", "SAMEORIGIN");
+    void reply.header("referrer-policy", "same-origin");
+    return payload;
+  });
 
   const userOf = (req: FastifyRequest): string | null => {
     if (opts.authHeader) {
@@ -65,6 +82,8 @@ export function buildApp(opts: AppOptions): FastifyInstance {
     return v;
   };
   const limitOf = (q: Q, def = 50) => Math.max(1, Math.min(500, Number(q.limit ?? def) || def));
+
+  app.get("/healthz", async () => ({ ok: true, version: VERSION }));
 
   app.get("/api/info", async (req) => ({
     backend: backend.kind,
@@ -111,8 +130,8 @@ export function buildApp(opts: AppOptions): FastifyInstance {
     const ext = extensionOf(path);
     const type = MIME[ext] ?? (previewKind(path) === "text" ? "text/plain; charset=utf-8" : "application/octet-stream");
     void reply.header("content-type", type);
-    // Content is addressed by revision, so it never changes for a full signature.
-    void reply.header("cache-control", "private, max-age=300");
+    // Content addressed by a full revision signature never changes.
+    void reply.header("cache-control", FULL_SIG.test(req.query.rev ?? "") ? "private, max-age=31536000, immutable" : "private, max-age=30");
     void reply.header("x-content-type-options", "nosniff");
     if (ext === "svg") void reply.header("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'");
     return reply.send(data);
@@ -202,7 +221,9 @@ export function buildApp(opts: AppOptions): FastifyInstance {
       if (sourceBranch === targetBranch) return reply.code(400).send({ error: "source and target must differ" });
       const names = new Set((await backend.branches(req.params.repo)).map((b) => b.name));
       if (!names.has(sourceBranch) || !names.has(targetBranch)) return reply.code(400).send({ error: "unknown branch" });
+      if (title.length > 300 || description.length > MAX_COMMENT_CHARS) return reply.code(400).send({ error: "title or description too long" });
       const review = reviews.create({ repo: req.params.repo, title: title.trim(), description, sourceBranch, targetBranch, author: user });
+      notify("review.opened", user, review);
       return reply.code(201).send(review);
     },
   );
@@ -228,10 +249,28 @@ export function buildApp(opts: AppOptions): FastifyInstance {
       comparisonError,
       comments: reviews.comments(review.id),
       verdicts: reviews.verdicts(review.id),
+      events: reviews.events(review.id),
     };
   });
 
-  app.post<{ Params: RepoParams & { id: string }; Body: { body?: string; path?: string; anchor?: string } }>(
+  app.patch<{ Params: RepoParams & { id: string }; Body: { title?: string; description?: string } }>(
+    "/api/repos/:repo/reviews/:id",
+    async (req, reply) => {
+      const user = requireUser(req, reply);
+      if (!user) return reply;
+      const review = reviewOr404(req.params.repo, req.params.id);
+      if (review.author !== user) return reply.code(403).send({ error: "only the author can edit a review" });
+      const title = req.body?.title?.trim();
+      const description = req.body?.description;
+      if (title !== undefined && (!title || title.length > 300)) return reply.code(400).send({ error: "bad title" });
+      if (description !== undefined && (typeof description !== "string" || description.length > MAX_COMMENT_CHARS)) {
+        return reply.code(400).send({ error: "bad description" });
+      }
+      return reviews.update(review.repo, review.id, { title, description });
+    },
+  );
+
+  app.post<{ Params: RepoParams & { id: string }; Body: { body?: string; path?: string; anchor?: string; head?: string } }>(
     "/api/repos/:repo/reviews/:id/comments",
     async (req, reply) => {
       const user = requireUser(req, reply);
@@ -239,37 +278,90 @@ export function buildApp(opts: AppOptions): FastifyInstance {
       const review = reviewOr404(req.params.repo, req.params.id);
       const body = req.body?.body?.trim();
       if (!body) return reply.code(400).send({ error: "comment is empty" });
+      if (body.length > MAX_COMMENT_CHARS) return reply.code(400).send({ error: "comment is too long" });
       const anchor = req.body?.anchor || null;
       if (anchor !== null && !/^(L\d{1,7}|[01](\.\d{1,6})?,[01](\.\d{1,6})?)$/.test(anchor)) {
         return reply.code(400).send({ error: "bad anchor" });
       }
-      return reply.code(201).send(reviews.addComment(review.id, { author: user, body, path: req.body?.path ?? null, anchor }));
+      const head = headOf(req.body?.head);
+      const path = req.body?.path || null;
+      const comment = reviews.addComment(review.id, { author: user, body, path, anchor, head });
+      notify("review.comment", user, review, { body, path });
+      return reply.code(201).send(comment);
     },
   );
 
-  app.post<{ Params: RepoParams & { id: string }; Body: { verdict?: string } }>("/api/repos/:repo/reviews/:id/verdict", async (req, reply) => {
+  type CommentParams = RepoParams & { id: string; cid: string };
+  const commentOr404 = (repo: string, id: string, cid: string) => {
+    const review = reviewOr404(repo, id);
+    const comment = reviews.comment(review.id, Number(cid));
+    if (!comment) throw new NotFoundError(`no comment ${cid}`);
+    return { review, comment };
+  };
+
+  app.patch<{ Params: CommentParams; Body: { body?: string; resolved?: boolean } }>(
+    "/api/repos/:repo/reviews/:id/comments/:cid",
+    async (req, reply) => {
+      const user = requireUser(req, reply);
+      if (!user) return reply;
+      const { review, comment } = commentOr404(req.params.repo, req.params.id, req.params.cid);
+      let out = comment;
+      if (req.body?.body !== undefined) {
+        if (comment.author !== user) return reply.code(403).send({ error: "you can only edit your own comments" });
+        const body = String(req.body.body).trim();
+        if (!body || body.length > MAX_COMMENT_CHARS) return reply.code(400).send({ error: "bad comment" });
+        out = reviews.editComment(review.id, comment.id, body)!;
+      }
+      // Anyone taking part in the review can resolve a thread.
+      if (typeof req.body?.resolved === "boolean") out = reviews.resolveComment(review.id, comment.id, req.body.resolved)!;
+      return out;
+    },
+  );
+
+  app.delete<{ Params: CommentParams }>("/api/repos/:repo/reviews/:id/comments/:cid", async (req, reply) => {
+    const user = requireUser(req, reply);
+    if (!user) return reply;
+    const { review, comment } = commentOr404(req.params.repo, req.params.id, req.params.cid);
+    if (comment.author !== user) return reply.code(403).send({ error: "you can only delete your own comments" });
+    reviews.deleteComment(review.id, comment.id);
+    return { deleted: comment.id };
+  });
+
+  app.post<{ Params: RepoParams & { id: string }; Body: { verdict?: string; head?: string } }>("/api/repos/:repo/reviews/:id/verdict", async (req, reply) => {
     const user = requireUser(req, reply);
     if (!user) return reply;
     const review = reviewOr404(req.params.repo, req.params.id);
     const verdict = req.body?.verdict;
     if (verdict !== "approve" && verdict !== "request_changes") return reply.code(400).send({ error: "bad verdict" });
     if (review.status === "merged" || review.status === "closed") return reply.code(409).send({ error: "review is not open" });
-    reviews.setVerdict(review.repo, review.id, user, verdict);
-    return reviews.get(review.repo, review.id);
+    reviews.setVerdict(review.repo, review.id, user, verdict, headOf(req.body?.head));
+    const updated = reviews.get(review.repo, review.id);
+    notify(verdict === "approve" ? "review.approved" : "review.changes_requested", user, updated);
+    return updated;
   });
 
   app.post<{ Params: RepoParams & { id: string }; Body: { status?: string } }>("/api/repos/:repo/reviews/:id/status", async (req, reply) => {
     const user = requireUser(req, reply);
     if (!user) return reply;
     const review = reviewOr404(req.params.repo, req.params.id);
-    const status = req.body?.status as ReviewStatus | undefined;
+    const status = req.body?.status;
     if (status !== "open" && status !== "closed" && status !== "merged") return reply.code(400).send({ error: "bad status" });
-    reviews.setStatus(review.repo, review.id, status);
-    return reviews.get(review.repo, review.id);
+    const wasDone = review.status === "merged" || review.status === "closed";
+    reviews.setStatus(review.repo, review.id, status, user);
+    const updated = reviews.get(review.repo, review.id);
+    if (status === "open" && wasDone) notify("review.reopened", user, updated);
+    else if (status !== "open" && review.status !== status) notify(status === "merged" ? "review.merged" : "review.closed", user, updated);
+    return updated;
   });
 
   if (opts.webRoot && existsSync(opts.webRoot)) {
-    void app.register(fastifyStatic, { root: opts.webRoot });
+    void app.register(fastifyStatic, {
+      root: opts.webRoot,
+      setHeaders: (reply, path) => {
+        // Vite puts a content hash in every file name under assets/.
+        void reply.header("cache-control", /[\\/]assets[\\/]/.test(path) ? "public, max-age=31536000, immutable" : "no-cache");
+      },
+    });
     app.setNotFoundHandler((req, reply) => {
       if (req.url.startsWith("/api/")) return reply.code(404).send({ error: "not found" });
       return reply.sendFile("index.html");
@@ -277,6 +369,10 @@ export function buildApp(opts: AppOptions): FastifyInstance {
   }
 
   return app;
+}
+
+function headOf(v: unknown): string | null {
+  return typeof v === "string" && HEAD.test(v) ? v : null;
 }
 
 function summarize(info: UAssetInfo) {

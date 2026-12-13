@@ -161,6 +161,7 @@ interface RepoState {
   queue: Promise<unknown>;
   branchNames: Map<string, string>;
   branchesAt: number;
+  branchList?: { at: number; value: Promise<Branch[]> };
 }
 
 /**
@@ -174,7 +175,7 @@ export class CliBackend implements LoreBackend {
   private trees = new Lru<Map<string, TreeEntry[]>>(200);
   private fileCache = new Lru<Buffer>(256 * 1024 * 1024);
 
-  constructor(private readonly opts: { loreBin: string; workDir: string; repos: RepoConfig[]; timeoutMs?: number }) {}
+  constructor(private readonly opts: { loreBin: string; workDir: string; repos: RepoConfig[]; timeoutMs?: number; branchCacheMs?: number }) {}
 
   async init() {
     mkdirSync(this.opts.workDir, { recursive: true });
@@ -243,8 +244,25 @@ export class CliBackend implements LoreBackend {
     return s ? this.summary(s) : null;
   }
 
+  /**
+   * Branch lists are asked for by almost every request (history, file
+   * history, review pages), so share one `lore branch list` between requests
+   * that arrive within a couple of seconds of each other.
+   */
   async branches(repo: string): Promise<Branch[]> {
     const s = this.state(repo);
+    const ttl = this.opts.branchCacheMs ?? 2000;
+    if (s.branchList && Date.now() - s.branchList.at < ttl) return s.branchList.value;
+    const at = Date.now();
+    const value = this.listBranches(s);
+    s.branchList = { at, value };
+    value.catch(() => {
+      if (s.branchList?.value === value) s.branchList = undefined;
+    });
+    return value;
+  }
+
+  private async listBranches(s: RepoState): Promise<Branch[]> {
     const events = await this.run(s, ["branch", "list", "--remote"]);
     const branches: Branch[] = [];
     for (const e of events) {
