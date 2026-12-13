@@ -3,6 +3,7 @@ import { api, currentUser, setCurrentUser } from "./api";
 import { href, useAsync, useRoute } from "./lib/router";
 import { Home, RepoPage } from "./pages/Repo";
 import { setThemePref, themePref, type ThemePref } from "./lib/theme";
+import { ShortcutHelp } from "./components/ShortcutHelp";
 
 const REPO_URL = "https://github.com/Momik-jpg/lorescope";
 
@@ -96,8 +97,9 @@ export function App() {
         <a href={`${REPO_URL}/issues/new/choose`}>Report a problem</a>
         <a href={`${REPO_URL}/releases`}>Releases</a>
         <span className="spacer" />
-        <span>Press <kbd>t</kbd> in a repository to find a file</span>
+        <span>Press <kbd>t</kbd> to find a file, <kbd>?</kbd> for all shortcuts</span>
       </footer>
+      <ShortcutHelp />
     </>
   );
 }

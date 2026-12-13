@@ -23,6 +23,9 @@ services:
       LORESCOPE_REPOS: "my-game=lore://loreserver:41337/my-game"
       # Set when an authenticating reverse proxy passes the user name:
       # LORESCOPE_AUTH_HEADER: remote-user
+      # Post review events to chat (comma separated) and link back to Lorescope:
+      # LORESCOPE_WEBHOOKS: https://hooks.slack.com/services/T000/B000/XXXX
+      # LORESCOPE_PUBLIC_URL: https://lorescope.example.com
     volumes:
       - lorescope-data:/data
 

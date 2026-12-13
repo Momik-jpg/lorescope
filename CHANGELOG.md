@@ -4,6 +4,39 @@ All notable changes to Lorescope are listed here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-13
+
+### Added
+
+- Comments render Markdown and can be edited or deleted by their author. File comments can be resolved; resolved threads fold away.
+- Review timeline: the conversation shows who opened, approved, requested changes, merged, closed or reopened a review, and when.
+- Outdated markers: comments and approvals remember the revision they were written for. After new pushes to the branch, they show as outdated and the review page asks for another look.
+- **Viewed** checkbox on every file in a review, with a progress bar and "hide viewed". Kept per review and branch head in the browser.
+- Keyboard shortcuts: <kbd>j</kbd> / <kbd>k</kbd> move between files, <kbd>v</kbd> marks a file as viewed, <kbd>Ctrl</kbd>+<kbd>Enter</kbd> sends a comment, <kbd>?</kbd> lists all shortcuts.
+- Review list: search by title, branch or author, "Opened by me", and counts per status.
+- The author of a review can edit its title and description.
+- Copy button for the merge commands.
+- Webhooks for review events (Slack, Discord, Mattermost or any JSON endpoint), with `publicUrl` for links back to the review.
+- `GET /healthz` for health checks; the Docker image has a `HEALTHCHECK` that uses it.
+- Comments on code lines that are no longer part of the diff stay visible below it.
+
+### Changed
+
+- The 3D viewer loads only when a model is opened: the first page load is 60% smaller (440 KB instead of 1.15 MB of JavaScript).
+- Settings are checked at start with clear messages (bad repository names or URLs, duplicate names, bad port, unknown keys, broken JSON).
+- One `lore branch list` is shared between requests that arrive at the same time, so busy review pages call Lore less often.
+- Built web assets are cached by the browser for good; file content at a full revision signature too.
+- Lorescope shuts down cleanly on SIGTERM and SIGINT (Docker, systemd).
+- Responses carry `X-Frame-Options`, `Referrer-Policy` and `X-Content-Type-Options` headers.
+
+### Fixed
+
+- Reopening a review forgot earlier approvals and showed it as open.
+- Review ids that are not numbers returned a server error instead of 404.
+- Comment and review sizes are limited, so a huge request can't bloat the database.
+
+Databases from 0.2.0 are upgraded automatically on first start.
+
 ## [0.2.0] - 2026-12-11
 
 Tested end to end against a real Unreal project: [GASDocumentation](https://github.com/tranek/GASDocumentation) (339 files, 259 assets saved with UE 4.8 to 5.3) replayed into a Lore server with 41 revisions on three branches.
@@ -39,5 +72,6 @@ First public version.
 - Previews and diffs for Unreal packages (Blueprint summary), images (including TGA), 3D models (glTF, GLB, FBX, OBJ, STL), code and text, audio and video.
 - Built-in demo repository, Docker setup, sign-in through a reverse proxy header.
 
+[0.3.0]: https://github.com/Momik-jpg/lorescope/releases/tag/v0.3.0
 [0.2.0]: https://github.com/Momik-jpg/lorescope/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Momik-jpg/lorescope/tree/e54bd79

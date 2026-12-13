@@ -4,6 +4,7 @@ import type {
   RepoSummary,
   Review,
   ReviewComment,
+  ReviewEvent,
   ReviewVerdict,
   Revision,
   RevisionDetail,
@@ -110,6 +111,7 @@ export interface ReviewDetail {
   comparisonError: string | null;
   comments: ReviewComment[];
   verdicts: ReviewVerdict[];
+  events: ReviewEvent[];
 }
 
 export const api = {
@@ -133,10 +135,18 @@ export const api = {
   review: (repo: string, id: number) => request<ReviewDetail>(`${r(repo)}/reviews/${id}`),
   createReview: (repo: string, body: { title: string; description: string; sourceBranch: string; targetBranch: string }) =>
     request<Review>(`${r(repo)}/reviews`, { method: "POST", body: JSON.stringify(body) }),
-  comment: (repo: string, id: number, body: { body: string; path?: string; anchor?: string }) =>
+  updateReview: (repo: string, id: number, body: { title?: string; description?: string }) =>
+    request<Review>(`${r(repo)}/reviews/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  comment: (repo: string, id: number, body: { body: string; path?: string; anchor?: string; head?: string }) =>
     request<ReviewComment>(`${r(repo)}/reviews/${id}/comments`, { method: "POST", body: JSON.stringify(body) }),
-  verdict: (repo: string, id: number, verdict: "approve" | "request_changes") =>
-    request<Review>(`${r(repo)}/reviews/${id}/verdict`, { method: "POST", body: JSON.stringify({ verdict }) }),
+  editComment: (repo: string, id: number, cid: number, body: string) =>
+    request<ReviewComment>(`${r(repo)}/reviews/${id}/comments/${cid}`, { method: "PATCH", body: JSON.stringify({ body }) }),
+  resolveComment: (repo: string, id: number, cid: number, resolved: boolean) =>
+    request<ReviewComment>(`${r(repo)}/reviews/${id}/comments/${cid}`, { method: "PATCH", body: JSON.stringify({ resolved }) }),
+  deleteComment: (repo: string, id: number, cid: number) =>
+    request<{ deleted: number }>(`${r(repo)}/reviews/${id}/comments/${cid}`, { method: "DELETE" }),
+  verdict: (repo: string, id: number, verdict: "approve" | "request_changes", head?: string) =>
+    request<Review>(`${r(repo)}/reviews/${id}/verdict`, { method: "POST", body: JSON.stringify({ verdict, head }) }),
   setStatus: (repo: string, id: number, status: "open" | "closed" | "merged") =>
     request<Review>(`${r(repo)}/reviews/${id}/status`, { method: "POST", body: JSON.stringify({ status }) }),
 };
