@@ -48,4 +48,4 @@ npm run build
 | `scripts` | Seeding and importing data into a Lore server |
 | `test` | Vitest tests |
 
-By contributing you agree that your work is released under the [MIT License](LICENSE).
+By contributing you agree that your work is released under the project license, [CC BY-NC-ND 4.0](LICENSE).
