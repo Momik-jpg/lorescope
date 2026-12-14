@@ -9,7 +9,7 @@ Browse repositories, review branches and see what actually changed in your game 
 
 [![CI](https://github.com/Momik-jpg/lorescope/actions/workflows/ci.yml/badge.svg)](https://github.com/Momik-jpg/lorescope/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/Momik-jpg/lorescope?color=f5b942)](https://github.com/Momik-jpg/lorescope/releases)
-[![License: MIT](https://img.shields.io/badge/License-MIT-informational)](LICENSE)
+[![License: CC BY-NC-ND 4.0](https://img.shields.io/badge/License-CC%20BY--NC--ND%204.0-lightgrey.svg)](LICENSE)
 ![Node 22+](https://img.shields.io/badge/node-%E2%89%A522-3c873a)
 ![Lore 0.15](https://img.shields.io/badge/Lore-0.15-f5b942)
 ![Unreal Engine 4.8 to 5.7](https://img.shields.io/badge/Unreal_Engine-4.8_to_5.7-313131)
@@ -304,4 +304,6 @@ If Lorescope is useful to you, a star helps other Lore users find it.
 
 ## License
 
-MIT, see [LICENSE](LICENSE). Lore, Unreal and Unreal Engine are trademarks of Epic Games, Inc.
+This project is licensed under [Creative Commons Attribution-NonCommercial-NoDerivatives 4.0 International](LICENSE) (CC BY-NC-ND 4.0). You may copy and share it with credit. Selling it or other commercial use is not allowed, and neither is distributing modified versions. Versions published before this change remain under their previous license (MIT).
+
+Lore, Unreal and Unreal Engine are trademarks of Epic Games, Inc.
