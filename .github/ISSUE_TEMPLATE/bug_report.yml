@@ -17,7 +17,7 @@ body:
     attributes:
       label: Lorescope version
       description: Shown at the bottom of every page.
-      placeholder: v0.2.0
+      placeholder: v0.3.0
     validations:
       required: true
   - type: input

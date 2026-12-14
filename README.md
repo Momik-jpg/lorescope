@@ -67,7 +67,7 @@ Lorescope sits next to your Lore server and gives the team one place to look at 
 Start Docker and run the public Lorescope image with the built-in sample game project:
 
 ```sh
-docker run --rm --platform linux/amd64 -p 127.0.0.1:3000:3000 -e LORESCOPE_DEMO=1 ghcr.io/momik-jpg/lorescope:0.2.0
+docker run --rm --platform linux/amd64 -p 127.0.0.1:3000:3000 -e LORESCOPE_DEMO=1 ghcr.io/momik-jpg/lorescope:0.3.0
 ```
 
 The image targets `linux/amd64`. On ARM hosts, Docker needs amd64 emulation. Press Ctrl+C to stop the container. If port 3000 is busy, use `127.0.0.1:3001:3000` in the command and open http://127.0.0.1:3001 instead.
