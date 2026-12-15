@@ -9,7 +9,7 @@ Browse repositories, review branches and see what actually changed in your game 
 
 [![CI](https://github.com/Momik-jpg/lorescope/actions/workflows/ci.yml/badge.svg)](https://github.com/Momik-jpg/lorescope/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/Momik-jpg/lorescope?color=f5b942)](https://github.com/Momik-jpg/lorescope/releases)
-[![License: CC BY-NC-ND 4.0](https://img.shields.io/badge/License-CC%20BY--NC--ND%204.0-lightgrey.svg)](LICENSE)
+[![License: Project license](https://img.shields.io/badge/License-Project-lightgrey.svg)](LICENSE)
 ![Node 22+](https://img.shields.io/badge/node-%E2%89%A522-3c873a)
 ![Lore 0.15](https://img.shields.io/badge/Lore-0.15-f5b942)
 ![Unreal Engine 4.8 to 5.7](https://img.shields.io/badge/Unreal_Engine-4.8_to_5.7-313131)
@@ -304,6 +304,6 @@ If Lorescope is useful to you, a star helps other Lore users find it.
 
 ## License
 
-This project is licensed under [Creative Commons Attribution-NonCommercial-NoDerivatives 4.0 International](LICENSE) (CC BY-NC-ND 4.0). You may copy and share it with credit. Selling it or other commercial use is not allowed, and neither is distributing modified versions. Versions published before this change remain under their previous license (MIT).
+The [project license](LICENSE) covers the original project material. You may use, modify, and redistribute the original or modified material, for noncommercial purposes if you retain credit to Andrin Maag (Momik-jpg) and include the full license when redistributing it. Use must comply with applicable law. The material is provided without warranty or liability to the extent permitted by law. Earlier licenses remain valid for the versions they cover.
 
 Lore, Unreal and Unreal Engine are trademarks of Epic Games, Inc.
