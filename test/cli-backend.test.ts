@@ -71,4 +71,17 @@ describe.skipIf(process.platform === "win32")("CLI backend", () => {
     expect((await backend.readFile("game", "main@LATEST", "Content/Small.bin"))?.length).toBe(16);
     await expect(backend.readFile("game", "main@LATEST", "Content/Big.bin")).rejects.toMatchObject({ statusCode: 413 });
   });
+  it("refuses new lore commands with 503 once a repository's queue is full", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "lorescope-cli-"));
+    const lore = fakeLore(dir);
+    const backend = new CliBackend({ loreBin: lore.bin, workDir: join(dir, "work"), repos: [{ name: "game", url: "lore://h:41337/game" }], maxQueue: 2 });
+    await backend.init();
+    const first = backend.revision("game", "main@1");
+    const second = backend.revision("game", "main@2");
+    await expect(backend.revision("game", "main@3")).rejects.toMatchObject({ statusCode: 503 });
+    await Promise.allSettled([first, second]);
+    // Once the queue drains, commands are accepted again.
+    const after = await backend.revision("game", "main@4").then(() => 200, (e: { statusCode?: number }) => e.statusCode);
+    expect(after).not.toBe(503);
+  });
 });

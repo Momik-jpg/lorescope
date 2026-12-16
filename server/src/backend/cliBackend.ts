@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { LoreBackend } from "./backend.js";
-import { checkPath, checkRef, NotFoundError, TooLargeError } from "./backend.js";
+import { checkPath, checkRef, BusyError, NotFoundError, TooLargeError } from "./backend.js";
 import type { Branch, BranchComparison, ChangeKind, FileChange, RepoSummary, Revision, RevisionDetail, TreeEntry } from "../../../shared/types.js";
 import { sortTree } from "../demo/demoBackend.js";
 
@@ -161,6 +161,8 @@ interface RepoState {
   description: string;
   /** Lore commands on one instance run one at a time. */
   queue: Promise<unknown>;
+  /** Commands waiting in or running from `queue`. */
+  pending: number;
   branchNames: Map<string, string>;
   branchesAt: number;
   branchList?: { at: number; value: Promise<Branch[]> };
@@ -178,7 +180,7 @@ export class CliBackend implements LoreBackend {
   private fileCache = new Lru<Buffer>(256 * 1024 * 1024);
 
   constructor(
-    private readonly opts: { loreBin: string; workDir: string; repos: RepoConfig[]; timeoutMs?: number; branchCacheMs?: number; maxFileBytes?: number },
+    private readonly opts: { loreBin: string; workDir: string; repos: RepoConfig[]; timeoutMs?: number; branchCacheMs?: number; maxFileBytes?: number; maxQueue?: number },
   ) {}
 
   async init() {
@@ -189,7 +191,7 @@ export class CliBackend implements LoreBackend {
       if (!existsSync(join(dir, ".lore"))) {
         await this.exec(["repository", "clone", "--bare", config.url, dir], this.opts.workDir);
       }
-      const state: RepoState = { config, dir, defaultBranch: "main", description: config.description ?? "", queue: Promise.resolve(), branchNames: new Map(), branchesAt: 0 };
+      const state: RepoState = { config, dir, defaultBranch: "main", description: config.description ?? "", queue: Promise.resolve(), pending: 0, branchNames: new Map(), branchesAt: 0 };
       this.repos.set(config.name, state);
       const info = await this.run(state, ["repository", "info"]);
       const data = info.find((e) => e.tagName === "repositoryData")?.data;
@@ -224,7 +226,13 @@ export class CliBackend implements LoreBackend {
   }
 
   private run(state: RepoState, args: string[]): Promise<LoreEvent[]> {
-    const next = state.queue.then(() => this.exec(args, state.dir));
+    // Commands run one at a time with a long timeout, so an unbounded queue
+    // lets a few clients stall a repository for everyone. Refuse instead.
+    if (state.pending >= (this.opts.maxQueue ?? 64)) {
+      return Promise.reject(new BusyError(`repository ${state.config.name} is busy, try again shortly`));
+    }
+    state.pending++;
+    const next = state.queue.then(() => this.exec(args, state.dir)).finally(() => state.pending--);
     state.queue = next.catch(() => undefined);
     return next;
   }

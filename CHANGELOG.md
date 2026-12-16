@@ -14,6 +14,7 @@ All notable changes to Lorescope are listed here. The format follows [Keep a Cha
 - Internal errors (5xx) answer `internal error`; the details only go to the log.
 - Only the author of a review can close or reopen it. Anyone can still mark a review as merged, since the merge is often run by someone else.
 - `docker-compose.yml` publishes Lorescope and the Lore server ports on 127.0.0.1 only.
+- At most 64 `lore` commands per repository may wait at once; further requests get 503 with `Retry-After` instead of stalling the repository for everyone.
 
 ## [0.3.0] - 2026-12-13
 
