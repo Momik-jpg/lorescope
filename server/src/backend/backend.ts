@@ -38,3 +38,30 @@ export interface LoreBackend {
 export class NotFoundError extends Error {
   readonly statusCode = 404;
 }
+
+export class BadRequestError extends Error {
+  readonly statusCode = 400;
+}
+
+export class TooLargeError extends Error {
+  readonly statusCode = 413;
+}
+
+/**
+ * Branch names and revision specs as Lore writes them: full signatures,
+ * `main`, `feature/dash`, `main@LATEST`, `main@12`. They end up as arguments
+ * of the `lore` CLI, so anything that could be read as an option (a leading
+ * "-") or that contains unexpected characters is refused.
+ */
+const REF = /^(?!-)[\p{L}\p{N}_@.\/~^+-]{1,256}$/u;
+
+export function checkRef(value: string, what = "revision"): string {
+  if (!REF.test(value)) throw new BadRequestError(`bad ${what} ${JSON.stringify(value.slice(0, 80))}`);
+  return value;
+}
+
+/** Repository paths are passed to the CLI too; a leading "-" could be read as an option. */
+export function checkPath(value: string): string {
+  if (value.startsWith("-") || value.includes("\0") || value.length > 4096) throw new BadRequestError("bad path");
+  return value;
+}

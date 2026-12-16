@@ -202,6 +202,14 @@ describe("configuration", () => {
     expect(() => loadConfig({ LORESCOPE_CONFIG: join(dir, "missing.json") }, [])).toThrow(/does not exist/);
   });
 
+  it("collects allowed host names, including the host of publicUrl", () => {
+    const { config } = withFile(JSON.stringify({ allowedHosts: ["LoreScope.lan"], publicUrl: "https://lorescope.example.com/x" }), { LORESCOPE_ALLOWED_HOSTS: "buildbox, lorescope.lan" });
+    expect(config.allowedHosts).toEqual(["buildbox", "lorescope.lan", "lorescope.example.com"]);
+    expect(withFile(JSON.stringify({ allowedHosts: ["lorescope.lan"] })).config.allowedHosts).toEqual(["lorescope.lan"]);
+    expect(() => withFile("{}", { LORESCOPE_ALLOWED_HOSTS: "https://lorescope.lan" })).toThrow(/not a host name/);
+    expect(() => withFile(JSON.stringify({ allowedHosts: "lorescope.lan:3000" }))).toThrow(/not a host name/);
+  });
+
   it("falls back to the demo without repositories", () => {
     expect(withFile("{}").config.demo).toBe(true);
   });
