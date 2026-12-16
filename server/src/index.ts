@@ -48,6 +48,7 @@ async function main() {
     reviews,
     webRoot,
     authHeader: config.authHeader,
+    allowedHosts: config.allowedHosts,
     logger: true,
     webhooks: new Webhooks(config.webhooks, {
       publicUrl: config.publicUrl,

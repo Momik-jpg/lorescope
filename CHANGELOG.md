@@ -4,6 +4,18 @@ All notable changes to Lorescope are listed here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+### Security
+
+- Requests are only answered for `localhost`, IP addresses, the host of `publicUrl` and the new `allowedHosts` setting (`LORESCOPE_ALLOWED_HOSTS`). This stops DNS rebinding attacks from web pages a team member visits. **If people open Lorescope by a host name, add that name to `allowedHosts` or `publicUrl`**, otherwise they get "host not allowed".
+- Revisions, branch names and paths are checked before they are passed to the `lore` CLI; values that could be read as options (starting with `-`) are refused with 400.
+- Files larger than 256 MiB are refused with 413 instead of being read into memory.
+- Editor thumbnails whose PNG data would inflate beyond the image size are dropped instead of decompressed.
+- Pages carry a Content Security Policy. The theme script moved from an inline `<script>` to `/theme.js` for it. 3D models can no longer load textures or buffers from other web sites.
+- Internal errors (5xx) answer `internal error`; the details only go to the log.
+- Only the author of a review can close or reopen it. Anyone can still mark a review as merged, since the merge is often run by someone else.
+- `docker-compose.yml` publishes Lorescope and the Lore server ports on 127.0.0.1 only.
+- At most 64 `lore` commands per repository may wait at once; further requests get 503 with `Retry-After` instead of stalling the repository for everyone.
+
 ## [0.3.0] - 2026-12-13
 
 ### Added

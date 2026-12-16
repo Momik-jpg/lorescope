@@ -12,11 +12,16 @@ export interface Config {
   authHeader?: string;
   /** Public address of this Lorescope, used for links in webhook messages. */
   publicUrl?: string;
+  /**
+   * Host names people use to reach Lorescope, besides localhost, IP addresses
+   * and the host of publicUrl. Requests for other names are refused.
+   */
+  allowedHosts: string[];
   repos: RepoConfig[];
   webhooks: WebhookConfig[];
 }
 
-const KNOWN_KEYS = new Set(["host", "port", "dataDir", "demo", "loreBin", "authHeader", "publicUrl", "repos", "webhooks"]);
+const KNOWN_KEYS = new Set(["host", "port", "dataDir", "demo", "loreBin", "authHeader", "publicUrl", "allowedHosts", "repos", "webhooks"]);
 
 export class ConfigError extends Error {}
 
@@ -76,6 +81,26 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, argv: string[] 
   const publicUrl = env.LORESCOPE_PUBLIC_URL ?? (fromFile.publicUrl as string | undefined);
   if (publicUrl !== undefined && !/^https?:\/\/\S+$/.test(publicUrl)) throw new ConfigError(`publicUrl must start with http:// or https://`);
 
+  const allowedRaw = env.LORESCOPE_ALLOWED_HOSTS ?? fromFile.allowedHosts ?? [];
+  const allowedList = typeof allowedRaw === "string" ? allowedRaw.split(",") : allowedRaw;
+  if (!Array.isArray(allowedList)) throw new ConfigError(`allowedHosts must be a list of host names`);
+  const allowedHosts: string[] = [];
+  for (const h of allowedList) {
+    const name = typeof h === "string" ? h.trim().toLowerCase() : h;
+    if (name === "") continue;
+    if (typeof name !== "string" || !/^[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?(\.[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?)*$/.test(name) || name.length > 253) {
+      throw new ConfigError(`allowedHosts: ${JSON.stringify(h)} is not a host name (no scheme, port or path, e.g. lorescope.example.com)`);
+    }
+    allowedHosts.push(name);
+  }
+  if (publicUrl !== undefined) {
+    try {
+      allowedHosts.push(new URL(publicUrl).hostname.toLowerCase());
+    } catch {
+      throw new ConfigError(`publicUrl ${JSON.stringify(publicUrl)} is not a valid URL`);
+    }
+  }
+
   const demo = argv.includes("--demo") ? true : env.LORESCOPE_DEMO ? env.LORESCOPE_DEMO !== "0" : (fromFile.demo as boolean | undefined) ?? repos.length === 0;
   return {
     config: {
@@ -86,6 +111,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, argv: string[] 
       loreBin: env.LORE_BIN ?? (fromFile.loreBin as string | undefined) ?? "lore",
       authHeader: env.LORESCOPE_AUTH_HEADER ?? (fromFile.authHeader as string | undefined),
       publicUrl,
+      allowedHosts,
       repos,
       webhooks,
     },

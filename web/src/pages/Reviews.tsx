@@ -242,10 +242,10 @@ function ReviewPage({ repo, id, onChange }: { repo: RepoDetail; id: number; onCh
                   </button>
                   <button className="red" disabled={busy} onClick={() => act(() => api.verdict(repo.name, id, "request_changes", head ?? undefined))}>Request changes</button>
                   <button disabled={busy} title="Record that the branch was merged with lore branch merge" onClick={() => act(() => api.setStatus(repo.name, id, "merged"))}>Mark as merged</button>
-                  <button disabled={busy} onClick={() => act(() => api.setStatus(repo.name, id, "closed"))}>Close</button>
+                  {me === review.author && <button disabled={busy} onClick={() => act(() => api.setStatus(repo.name, id, "closed"))}>Close</button>}
                 </>
               )}
-              {closed && <button disabled={busy} onClick={() => act(() => api.setStatus(repo.name, id, "open"))}>Reopen</button>}
+              {closed && me === review.author && <button disabled={busy} onClick={() => act(() => api.setStatus(repo.name, id, "open"))}>Reopen</button>}
             </div>
           )}
           {!closed && (

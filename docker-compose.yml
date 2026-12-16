@@ -8,16 +8,23 @@ services:
       context: https://github.com/EpicGames/lore.git#main
       dockerfile: lore-server/Dockerfile
     platform: linux/amd64
+    # Only reachable from this machine, so you can push to lore://localhost:41337.
+    # Lorescope reaches the server over the compose network and needs no published port.
+    # Publish on all interfaces only once the Lore server has authentication set up.
     ports:
-      - "41337:41337/tcp"
-      - "41337:41337/udp"
-      - "41339:41339"
+      - "127.0.0.1:41337:41337/tcp"
+      - "127.0.0.1:41337:41337/udp"
+      - "127.0.0.1:41339:41339"
 
   lorescope:
     build: .
     depends_on: [loreserver]
+    # Lorescope has no accounts of its own. Keep it on 127.0.0.1 unless the machine is on a
+    # trusted network. With LORESCOPE_AUTH_HEADER set, port 3000 must only be reachable by the
+    # authenticating proxy: anyone who can connect to it directly can send that header
+    # themselves and act as any user.
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     environment:
       # name=url pairs, comma separated
       LORESCOPE_REPOS: "my-game=lore://loreserver:41337/my-game"
@@ -26,6 +33,8 @@ services:
       # Post review events to chat (comma separated) and link back to Lorescope:
       # LORESCOPE_WEBHOOKS: https://hooks.slack.com/services/T000/B000/XXXX
       # LORESCOPE_PUBLIC_URL: https://lorescope.example.com
+      # Other host names people open Lorescope at (localhost and IP addresses always work):
+      # LORESCOPE_ALLOWED_HOSTS: lorescope.lan,buildbox
     volumes:
       - lorescope-data:/data
 

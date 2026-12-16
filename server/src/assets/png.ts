@@ -14,6 +14,9 @@ export interface RawImage {
   data: Buffer;
 }
 
+/** The compressed pixel data is broken or would inflate beyond the image size. */
+export class PngDataError extends Error {}
+
 export function decodePng(buf: Buffer): RawImage {
   if (buf.length < 8 || !buf.subarray(0, 8).equals(SIGNATURE)) throw new Error("not a PNG");
   let pos = 8;
@@ -42,8 +45,15 @@ export function decodePng(buf: Buffer): RawImage {
   if (width <= 0 || height <= 0 || width * height > 16_000_000) throw new Error("implausible PNG size");
   const bpp = colorType === 6 ? 4 : 3;
   const stride = width * bpp;
-  const raw = inflateSync(Buffer.concat(idat));
-  if (raw.length < (stride + 1) * height) throw new Error("truncated PNG data");
+  const expected = (stride + 1) * height;
+  let raw: Buffer;
+  try {
+    // A tiny compressed stream can expand to gigabytes; never inflate more than the image needs.
+    raw = inflateSync(Buffer.concat(idat), { maxOutputLength: expected });
+  } catch (e) {
+    throw new PngDataError(`bad PNG data: ${(e as Error).message}`);
+  }
+  if (raw.length < expected) throw new Error("truncated PNG data");
   const pixels = Buffer.alloc(stride * height);
   for (let y = 0; y < height; y++) {
     const filter = raw[y * (stride + 1)]!;
