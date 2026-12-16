@@ -107,6 +107,7 @@ export function buildApp(opts: AppOptions): FastifyInstance {
 
   app.setErrorHandler((err: Error & { statusCode?: number }, _req, reply) => {
     const code = err instanceof NotFoundError ? 404 : err.statusCode ?? 500;
+    if (code === 503) return reply.code(503).header("retry-after", "5").send({ error: err.message });
     if (code >= 500) {
       // The real message can carry paths, CLI output or stack details; keep it in the log.
       app.log.error(err);

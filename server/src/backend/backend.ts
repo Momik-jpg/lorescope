@@ -39,6 +39,11 @@ export class NotFoundError extends Error {
   readonly statusCode = 404;
 }
 
+/** Too much work is already waiting; the client should retry later. */
+export class BusyError extends Error {
+  readonly statusCode = 503;
+}
+
 export class BadRequestError extends Error {
   readonly statusCode = 400;
 }
