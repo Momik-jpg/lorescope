@@ -149,7 +149,10 @@ Every setting can come from `lorescope.json` or from the environment.
 | `authHeader` | `LORESCOPE_AUTH_HEADER` | none | Header with the user name, set by your auth proxy |
 | `demo` | `LORESCOPE_DEMO` | on when no repos are set | Serve the built-in sample project |
 | `webhooks` | `LORESCOPE_WEBHOOKS` | none | URLs that get review events, see [Notifications](#notifications) |
-| `publicUrl` | `LORESCOPE_PUBLIC_URL` | none | Address people open Lorescope at, for links in notifications |
+| `publicUrl` | `LORESCOPE_PUBLIC_URL` | none | Address people open Lorescope at, for links in notifications. Its host name is also allowed, see below |
+| `allowedHosts` | `LORESCOPE_ALLOWED_HOSTS` | none | Other host names people open Lorescope at, as a list or `name,name` |
+
+Lorescope only answers requests addressed to `localhost`, an IP address, the host of `publicUrl` or a name in `allowedHosts`. This keeps web pages from reaching it through DNS rebinding. If your team opens it as `http://buildbox:3000` or `https://lorescope.example.com`, add `buildbox` or set `publicUrl`; other names get "host not allowed".
 
 Lorescope checks the settings at start and says what is wrong, for example a repository name with spaces or a URL that is not a `lore://` address. `GET /healthz` answers `{"ok":true}` for load balancers and container health checks; the Docker image uses it.
 
@@ -157,7 +160,7 @@ For a Lore server that needs authentication, sign the CLI in once on that machin
 
 ### Sign-in
 
-Lorescope has no accounts of its own. Without `authHeader`, people type their name in the top bar, which is fine on a trusted LAN or behind a VPN. For anything else, put Lorescope behind an authenticating reverse proxy (oauth2-proxy, Authelia, Cloudflare Access, Tailscale...) and set `authHeader` to the header it passes, such as `remote-user`. Lorescope then takes the name only from that header.
+Lorescope has no accounts of its own. Without `authHeader`, people type their name in the top bar, which is fine on a trusted LAN or behind a VPN. For anything else, put Lorescope behind an authenticating reverse proxy (oauth2-proxy, Authelia, Cloudflare Access, Tailscale...) and set `authHeader` to the header it passes, such as `remote-user`. Lorescope then takes the name only from that header, so make sure nothing but the proxy can reach Lorescope's port (listen on `127.0.0.1` or a private network the proxy alone is on): anyone who can connect directly can send that header themselves.
 
 ### Notifications
 

@@ -1,4 +1,4 @@
-import { decodePng, encodePng, swapRedBlue } from "./png.js";
+import { decodePng, encodePng, PngDataError, swapRedBlue } from "./png.js";
 /**
  * Minimal, dependency-free reader for Unreal Engine package headers
  * (.uasset / .umap). It reads the package file summary, the name map,
@@ -450,7 +450,10 @@ export function extractThumbnail(buf: Buffer, options: ParseOptions = {}): { mim
   // and blue are swapped in the file. Swap them back.
   try {
     return { mime: "image/png", data: encodePng(swapRedBlue(decodePng(data))) };
-  } catch {
+  } catch (e) {
+    // Broken or oversized pixel data: show no thumbnail rather than pass it on.
+    if (e instanceof PngDataError) return null;
+    // Layouts this reader does not handle (palette, 16 bit) are still valid PNGs.
     return { mime: "image/png", data };
   }
 }

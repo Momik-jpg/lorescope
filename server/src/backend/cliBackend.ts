@@ -1,10 +1,10 @@
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { LoreBackend } from "./backend.js";
-import { NotFoundError } from "./backend.js";
+import { checkPath, checkRef, NotFoundError, TooLargeError } from "./backend.js";
 import type { Branch, BranchComparison, ChangeKind, FileChange, RepoSummary, Revision, RevisionDetail, TreeEntry } from "../../../shared/types.js";
 import { sortTree } from "../demo/demoBackend.js";
 
@@ -30,6 +30,8 @@ export class LoreCommandError extends Error {
 
 const ZERO = /^0+$/;
 const FULL_SIG = /^[0-9a-f]{64}$/i;
+/** Files above this size are refused instead of being read into memory. */
+export const DEFAULT_MAX_FILE_BYTES = 256 * 1024 * 1024;
 
 /** Parse JSON-lines output of the Lore CLI. Non-JSON lines are ignored. */
 export function parseEvents(stdout: string): LoreEvent[] {
@@ -175,7 +177,9 @@ export class CliBackend implements LoreBackend {
   private trees = new Lru<Map<string, TreeEntry[]>>(200);
   private fileCache = new Lru<Buffer>(256 * 1024 * 1024);
 
-  constructor(private readonly opts: { loreBin: string; workDir: string; repos: RepoConfig[]; timeoutMs?: number; branchCacheMs?: number }) {}
+  constructor(
+    private readonly opts: { loreBin: string; workDir: string; repos: RepoConfig[]; timeoutMs?: number; branchCacheMs?: number; maxFileBytes?: number },
+  ) {}
 
   async init() {
     mkdirSync(this.opts.workDir, { recursive: true });
@@ -293,14 +297,15 @@ export class CliBackend implements LoreBackend {
   async history(repo: string, opts: { branch?: string; revision?: string; limit: number }) {
     const s = this.state(repo);
     const args = ["revision", "history", String(opts.limit)];
-    args.push("--revision", opts.revision ?? (await this.remoteLatest(s, opts.branch ?? s.defaultBranch)));
+    if (opts.revision !== undefined) checkRef(opts.revision);
+    args.push("--revision", opts.revision ?? (await this.remoteLatest(s, checkRef(opts.branch ?? s.defaultBranch, "branch"))));
     const events = await this.run(s, args);
     return collectRevisions(events, ["revisionHistoryEntry"], await this.branchNamer(s));
   }
 
   async revision(repo: string, revision: string): Promise<RevisionDetail> {
     const s = this.state(repo);
-    const events = await this.run(s, ["revision", "info", revision, "--delta"]);
+    const events = await this.run(s, ["revision", "info", checkRef(revision), "--delta"]);
     const [rev] = collectRevisions(events, ["revisionInfo"], await this.branchNamer(s));
     if (!rev) throw new NotFoundError(`no revision ${revision}`);
     const changes: FileChange[] = events
@@ -315,7 +320,7 @@ export class CliBackend implements LoreBackend {
       const hit = this.trees.get(key);
       if (hit) return hit;
     }
-    const events = await this.run(s, ["repository", "dump", "--revision", revision]);
+    const events = await this.run(s, ["repository", "dump", "--revision", checkRef(revision)]);
     const index = indexTree(events);
     const sig = events.find((e) => e.tagName === "repositoryDumpBegin")?.data?.revision;
     if (sig) this.trees.set(`${s.config.name}:${sig}`, index);
@@ -339,6 +344,8 @@ export class CliBackend implements LoreBackend {
 
   async readFile(repo: string, revision: string, path: string): Promise<Buffer | null> {
     const s = this.state(repo);
+    checkRef(revision);
+    checkPath(path);
     const key = `${s.config.name}:${revision}:${path}`;
     if (FULL_SIG.test(revision)) {
       const hit = this.fileCache.get(key);
@@ -348,6 +355,9 @@ export class CliBackend implements LoreBackend {
     const out = join(dir, "file");
     try {
       await this.run(s, ["file", "write", "--revision", revision, "--path", path, "--output", out]);
+      const max = this.opts.maxFileBytes ?? DEFAULT_MAX_FILE_BYTES;
+      const { size } = await stat(out);
+      if (size > max) throw new TooLargeError(`${path} is ${size} bytes; Lorescope reads files up to ${max} bytes`);
       const data = await readFile(out);
       if (FULL_SIG.test(revision)) this.fileCache.set(key, data, data.length);
       return data;
@@ -361,7 +371,7 @@ export class CliBackend implements LoreBackend {
 
   async diff(repo: string, from: string, to: string): Promise<FileChange[]> {
     const s = this.state(repo);
-    const events = await this.run(s, ["revision", "diff", from, "--target", to]);
+    const events = await this.run(s, ["revision", "diff", checkRef(from), "--target", checkRef(to)]);
     return events
       .filter((e) => e.tagName === "revisionDiffFile" && (e.data.oldIsFile || e.data.newIsFile))
       .map((e) => ({ path: e.data.path, kind: action(e.data.action), ...(e.data.fromPath ? { oldPath: e.data.fromPath } : {}) }))
@@ -370,7 +380,7 @@ export class CliBackend implements LoreBackend {
 
   async compareBranches(repo: string, source: string, target: string): Promise<BranchComparison> {
     const s = this.state(repo);
-    const events = await this.run(s, ["branch", "diff", target, "--source", source]);
+    const events = await this.run(s, ["branch", "diff", checkRef(target, "branch"), "--source", checkRef(source, "branch")]);
     const begin = events.find((e) => e.tagName === "branchDiffBegin")?.data;
     if (!begin) throw new Error("lore branch diff returned no result");
     const changes: FileChange[] = events
@@ -392,8 +402,8 @@ export class CliBackend implements LoreBackend {
 
   async fileHistory(repo: string, path: string, opts: { branch?: string; limit: number }) {
     const s = this.state(repo);
-    const args = ["file", "history", path, String(opts.limit)];
-    args.push("--revision", await this.remoteLatest(s, opts.branch ?? s.defaultBranch));
+    const args = ["file", "history", checkPath(path), String(opts.limit)];
+    args.push("--revision", await this.remoteLatest(s, checkRef(opts.branch ?? s.defaultBranch, "branch")));
     const events = await this.run(s, args);
     return collectRevisions(events, ["fileHistory"], await this.branchNamer(s));
   }
