@@ -23,6 +23,7 @@ if (args[0] === "branch" && args[1] === "list") {
   out.push(JSON.stringify({ tagName: "branchListEntry", data: { id: "b1", name: "main", latest: "${"a".repeat(64)}" } }));
   out.push(JSON.stringify({ tagName: "branchListEntry", data: { id: "b2", name: "feature", latest: "${"b".repeat(64)}" } }));
 }
+if (args[0] === "file" && args[1] === "write") fs.writeFileSync(args[args.indexOf("--output") + 1], Buffer.alloc(args.some((a) => a.endsWith("Big.bin")) ? 4096 : 16));
 out.push(${JSON.stringify(OK)});
 setTimeout(() => process.stdout.write(out.join("\\n") + "\\n"), 30);
 `,
@@ -50,5 +51,37 @@ describe.skipIf(process.platform === "win32")("CLI backend", () => {
     const again = new CliBackend({ loreBin: lore.bin, workDir: join(dir, "work"), repos: [{ name: "game", url: "lore://h:41337/game" }] });
     await again.init();
     expect(lore.calls().filter((l) => l.startsWith("repository clone")).length).toBe(1);
+  });
+
+  it("never passes option-like revisions or paths to lore and refuses oversized files", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "lorescope-cli-"));
+    const lore = fakeLore(dir);
+    const backend = new CliBackend({ loreBin: lore.bin, workDir: join(dir, "work"), repos: [{ name: "game", url: "lore://h:41337/game" }], maxFileBytes: 1024 });
+    await backend.init();
+    const before = lore.calls().length;
+    await expect(backend.revision("game", "--help")).rejects.toMatchObject({ statusCode: 400 });
+    await expect(backend.readFile("game", "main@LATEST", "--output=/tmp/x")).rejects.toMatchObject({ statusCode: 400 });
+    await expect(backend.readFile("game", "-r", "a.txt")).rejects.toMatchObject({ statusCode: 400 });
+    await expect(backend.compareBranches("game", "--source", "main")).rejects.toMatchObject({ statusCode: 400 });
+    await expect(backend.diff("game", "main@LATEST", "-x")).rejects.toMatchObject({ statusCode: 400 });
+    await expect(backend.fileHistory("game", "-x", { limit: 5 })).rejects.toMatchObject({ statusCode: 400 });
+    await expect(backend.history("game", { branch: "--all", limit: 5 })).rejects.toMatchObject({ statusCode: 400 });
+    expect(lore.calls().length).toBe(before);
+
+    expect((await backend.readFile("game", "main@LATEST", "Content/Small.bin"))?.length).toBe(16);
+    await expect(backend.readFile("game", "main@LATEST", "Content/Big.bin")).rejects.toMatchObject({ statusCode: 413 });
+  });
+  it("refuses new lore commands with 503 once a repository's queue is full", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "lorescope-cli-"));
+    const lore = fakeLore(dir);
+    const backend = new CliBackend({ loreBin: lore.bin, workDir: join(dir, "work"), repos: [{ name: "game", url: "lore://h:41337/game" }], maxQueue: 2 });
+    await backend.init();
+    const first = backend.revision("game", "main@1");
+    const second = backend.revision("game", "main@2");
+    await expect(backend.revision("game", "main@3")).rejects.toMatchObject({ statusCode: 503 });
+    await Promise.allSettled([first, second]);
+    // Once the queue drains, commands are accepted again.
+    const after = await backend.revision("game", "main@4").then(() => 200, (e: { statusCode?: number }) => e.statusCode);
+    expect(after).not.toBe(503);
   });
 });
